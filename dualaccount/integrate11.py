@@ -98,7 +98,14 @@ s=ytfile.read_text()
 assert 'fun registerPlayback(' in s
 manifest=root/"app/src/main/AndroidManifest.xml"
 s=manifest.read_text()
-s=once(s,'<category android:name="android.intent.category.LAUNCHER" />','')
+# Remove LAUNCHER only from the original MainActivity, not queries or other activities.
+pattern=r'(<activity\b[^>]*android:name="(?:\.MainActivity|com\.dd3boh\.outertune\.MainActivity)"[^>]*>)(.*?)(</activity>)'
+def strip_launcher(m):
+    body,n=re.subn(r'<category\s+android:name="android\.intent\.category\.LAUNCHER"\s*/>', '', m.group(2))
+    assert n==1, "Original MainActivity launcher category count: "+str(n)
+    return m.group(1)+body+m.group(3)
+s,n=re.subn(pattern,strip_launcher,s,count=1,flags=re.S)
+assert n==1, "Original MainActivity declaration not found"
 s=once(s,'</application>','''
         <activity android:name="app.polaris.dualaccount.MainActivity"
             android:label="Polaris Dual Account 1.1" android:exported="true"
