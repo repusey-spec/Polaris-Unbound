@@ -1,14 +1,14 @@
-name: Polaris 7.00 - dual account production integration
+name: Polaris 7.01 - dual account production integration
 on:
   push:
-    branches: [release/polaris-7.00]
+    branches: [release/polaris-7.01]
     paths: [".github/workflows/polaris-vpn-001-integrated.yml", "polarisvpn/**", "dualaccount/**"]
   workflow_dispatch:
 permissions:
   contents: read
   statuses: write
 concurrency:
-  group: polaris-700-production
+  group: polaris-701-production
   cancel-in-progress: true
 jobs:
   integrated-apk:
@@ -27,7 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.00 building" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.01 building" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -131,9 +131,10 @@ jobs:
           python3 polarisvpn/voice636.py "$RUNNER_TEMP/intertune"
           python3 polarisvpn/liked637.py "$RUNNER_TEMP/intertune"
           python3 dualaccount/integrate70.py "$RUNNER_TEMP/intertune"
+          python3 dualaccount/ui701.py "$RUNNER_TEMP/intertune"
       - name: Verify FM voice and liked snapshot unit tests
         working-directory: ${{ runner.temp }}/intertune
-        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --stacktrace --max-workers=2
+        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.polaris.PolarisRadioRank701Test" --stacktrace --max-workers=2
       - name: Compile and sign integrated player APK
         working-directory: ${{ runner.temp }}/intertune
         run: ./gradlew --build-cache :app:assembleCoreRelease --stacktrace --max-workers=2
@@ -141,12 +142,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p delivery
-          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.00_${{ matrix.arch }}.apk
-          APK=delivery/Polaris_7.00_${{ matrix.arch }}.apk
+          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.01_${{ matrix.arch }}.apk
+          APK=delivery/Polaris_7.01_${{ matrix.arch }}.apk
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" | tee delivery/badging.txt
-          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100700' versionName='7.00'" delivery/badging.txt
-          grep -Fx "application-label:'Polaris 7.00'" delivery/badging.txt
+          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100701' versionName='7.01'" delivery/badging.txt
+          grep -Fx "application-label:'Polaris 7.01'" delivery/badging.txt
           grep -E "^native-code: .*arm64-v8a.*armeabi-v7a|^native-code: .*armeabi-v7a.*arm64-v8a" delivery/badging.txt
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > delivery/manifest.txt
           grep -F 'com.dd3boh.outertune.playback.MusicService' delivery/manifest.txt
@@ -160,7 +161,7 @@ jobs:
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
-          with zipfile.ZipFile('delivery/Polaris_7.00_${{ matrix.arch }}.apk') as z:
+          with zipfile.ZipFile('delivery/Polaris_7.01_${{ matrix.arch }}.apk') as z:
               libs=[n for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')]
               assert {n.split('/')[1] for n in libs} == {'arm64-v8a','armeabi-v7a'}
               from collections import defaultdict
@@ -173,7 +174,7 @@ jobs:
                       f.write(f'{value/1000000:.3f} MB {key}\n')
               print(Path('delivery/size-breakdown.txt').read_text())
               print(libs)
-              print("APK size MB:", Path('delivery/Polaris_7.00_${{ matrix.arch }}.apk').stat().st_size / 1000000)
+              print("APK size MB:", Path('delivery/Polaris_7.01_${{ matrix.arch }}.apk').stat().st_size / 1000000)
               for entry in z.infolist():
                   if entry.filename.startswith('lib/') and entry.filename.endswith('.so'):
                       assert entry.compress_type != zipfile.ZIP_STORED, 'Uncompressed native library: '+entry.filename
@@ -184,7 +185,7 @@ jobs:
           sha256sum "$APK" > delivery/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Polaris-7.00-${{ matrix.arch }}-APK
+          name: Polaris-7.01-${{ matrix.arch }}-APK
           path: delivery/
           if-no-files-found: error
           retention-days: 14
@@ -198,4 +199,4 @@ jobs:
         run: |
           state=failure
           if [ "$BUILD_RESULT" = success ]; then state=success; fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.00 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.01 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
