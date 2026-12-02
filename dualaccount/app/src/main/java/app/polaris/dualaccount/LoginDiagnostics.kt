@@ -17,7 +17,7 @@ internal object LoginDiagnostics {
     @Synchronized fun add(ctx:Context,slot:Slot,event:String){
         runCatching{
             val time=SimpleDateFormat("MM-dd HH:mm:ss",Locale.US).format(Date())
-            val lines=(read(ctx,slot).lineSequence().filter{it.isNotBlank()}.toList()+("$time "+event.take(180))).takeLast(60)
+            val lines=(read(ctx,slot).lineSequence().filter{it.isNotBlank()}.toList()+("$time "+event.take(180))).takeLast(500)
             val f=file(ctx,slot)
             val stream=f.startWrite()
             try{stream.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8));f.finishWrite(stream)}

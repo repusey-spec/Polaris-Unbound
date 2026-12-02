@@ -27,6 +27,8 @@ class RepusyLogin : LoginActivity(Slot.REPUSY)
 class ParanLogin : LoginActivity(Slot.PARAN)
 
 internal object LoginRoute {
+    const val CHANNEL_MODE="channel_mode"
+    fun channelDataId(raw:String?)=raw?.substringBefore("||")?.trim()?.takeIf{it.isNotBlank()&&it!="null"}
     fun isMusic(scheme:String?,host:String?) = scheme=="https" && host=="music.youtube.com"
     fun isAppLink(scheme:String?) = scheme?.lowercase() in setOf("intent","market","android-app")
     // Navigation is not authentication: allow normal HTTPS redirects, while
@@ -49,6 +51,7 @@ open class LoginActivity(private val slot: Slot) : Activity() {
     private var pageGeneration=0
     private var pending:Job?=null
     private var finished=false
+    private val channelMode get()=intent.getBooleanExtra(LoginRoute.CHANNEL_MODE,false)
     private fun isMusic(url:String?):Boolean = runCatching {
         val u=Uri.parse(url.orEmpty()); LoginRoute.isMusic(u.scheme,u.host)
     }.getOrDefault(false)
@@ -69,12 +72,12 @@ open class LoginActivity(private val slot: Slot) : Activity() {
         }
         if(!checking && !finished){
             save.isEnabled=true
-            status.text="YouTube Music 도착 — 로그인 확인 중"
-            scheduleCapture()
+            status.text=if(channelMode)"프로필에서 원하는 채널 선택 후 저장하세요." else "YouTube Music 도착 — 로그인 확인 중"
+            if(!channelMode)scheduleCapture()
         }
     }
     private fun scheduleCapture(){
-        if(checking||finished||autoAttempted||pending?.isActive==true)return
+        if(channelMode||checking||finished||autoAttempted||pending?.isActive==true)return
         pending=scope.launch {
             // History may arrive before cookies and page configuration; allow the
             // original sign-in to finish. No forced redirect or authentication bypass.
@@ -99,18 +102,28 @@ open class LoginActivity(private val slot: Slot) : Activity() {
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         val layout=LinearLayout(this).apply{ orientation=LinearLayout.VERTICAL }
-        status=TextView(this).apply{ text=slot.label+" — Google 로그인";setPadding(12,8,12,6) }
+        status=TextView(this).apply{ text=slot.label+(if(channelMode)" — 기존 로그인으로 채널 선택" else " — Google 로그인");setPadding(12,8,12,6) }
         address=TextView(this).apply{ text="페이지 준비 중";setPadding(12,0,12,4);textSize=12f }
         layout.addView(status)
         layout.addView(address)
         val controls=LinearLayout(this)
-        save=Button(this).apply{ text="계정 저장";isEnabled=false;setOnClickListener{capture(true)} }
+        save=Button(this).apply{ text=if(channelMode)"선택 채널 저장" else "계정 저장";isEnabled=false;setOnClickListener{capture(true)} }
         controls.addView(save,LinearLayout.LayoutParams(0,-2,1f))
         controls.addView(Button(this).apply{text="Music 이동";setOnClickListener{
             if(!checking){record("manual music navigation");web.loadUrl("https://music.youtube.com/")}
         }},LinearLayout.LayoutParams(0,-2,1f))
         controls.addView(Button(this).apply{ text="진단";setOnClickListener{showDiagnostics()} },LinearLayout.LayoutParams(0,-2,1f))
         layout.addView(controls)
+        if(channelMode){
+            layout.addView(TextView(this).apply{
+                text="Music 프로필 메뉴에서 계정 전환 → 원하는 채널 선택 → 선택 채널 저장. 필요하면 아래 공식 채널 선택기를 사용하세요."
+                setPadding(12,4,12,4)
+            })
+            layout.addView(Button(this).apply{
+                text="YouTube 공식 채널 선택기"
+                setOnClickListener{if(!checking){record("channel picker opened");web.loadUrl("https://www.youtube.com/channel_switcher")}}
+            })
+        }
         loadingBar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
         layout.addView(loadingBar,LinearLayout.LayoutParams(-1,6))
         web=WebView(this).apply{
@@ -180,9 +193,13 @@ open class LoginActivity(private val slot: Slot) : Activity() {
         }
         layout.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         setContentView(layout)
-        record("open 0.3 WebView "+(WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"))
+        record("open 0.6 mode="+(if(channelMode)"channel" else "login")+" WebView "+(WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"))
         if(state!=null&&web.restoreState(state)!=null){
             record("restored browser history")
+        }else if(channelMode){
+            // Keep both the WebView cookie jar and encrypted account file intact.
+            record("channel mode existing cookies retained")
+            web.loadUrl("https://music.youtube.com/")
         }else{
             // Only this slot's isolated WebView is reset. Stored credentials and
             // the other slot remain untouched until a new identity is verified.
@@ -222,8 +239,16 @@ open class LoginActivity(private val slot: Slot) : Activity() {
             }
             val meta=runCatching{JSONObject(JSONTokener(raw).nextValue() as String)}.getOrDefault(JSONObject())
             fun v(k:String)=meta.optString(k,"").takeIf{it.isNotBlank()&&it!="null"}
-            val id=v("data")?.let{if(!it.contains("||"))it else if(it.endsWith("||"))it.substringBefore("||") else it.substringAfter("||")}
+            // Match upstream InterTune: the first DATASYNC_ID component names
+            // the active channel. Previously the second component could be used.
+            val id=LoginRoute.channelDataId(v("data"))
             val visitor=v("visitor")
+            if(channelMode && id==null){
+                checking=false;save.isEnabled=true
+                status.text="채널 식별값이 아직 없습니다. Music 페이지 로딩 후 다시 저장하세요."
+                record("channel capture missing dataId")
+                return@evaluateJavascript
+            }
             record("metadata visitor="+(visitor!=null)+" dataId="+(id!=null))
             scope.launch {
                 try {
@@ -240,6 +265,20 @@ open class LoginActivity(private val slot: Slot) : Activity() {
                         status.text="페이지가 변경되었습니다. 계정을 다시 확인하세요."
                         record("verification discarded page changed")
                         return@launch
+                    }
+                    if(channelMode){
+                        val old=withContext(Dispatchers.IO){AccountStore.read(this@LoginActivity,slot)}
+                        record("channel verified sameIdentity="+(old?.identity()==account.identity())+" sameDataId="+(old?.dataId==account.dataId))
+                        if(!confirmChannel(account)){
+                            status.text="기존 저장 계정 유지 — 채널을 다시 선택할 수 있습니다."
+                            record("channel save cancelled")
+                            return@launch
+                        }
+                        if(generation!=pageGeneration||!isMusic(web.url)){
+                            status.text="페이지가 변경되었습니다. 다시 확인하세요."
+                            record("channel save discarded page changed")
+                            return@launch
+                        }
                     }
                     withContext(Dispatchers.IO){AccountStore.save(this@LoginActivity,slot,account)}
                     CookieManager.getInstance().flush()
@@ -260,6 +299,18 @@ open class LoginActivity(private val slot: Slot) : Activity() {
                 }
             }
         }
+    }
+
+    private suspend fun confirmChannel(account:Account):Boolean {
+        val decision=CompletableDeferred<Boolean>()
+        val dialog=AlertDialog.Builder(this)
+            .setTitle("저장할 채널 확인")
+            .setMessage(account.name+"\n"+(account.handle?:account.email.orEmpty())+"\n\n원하는 채널이 맞을 때만 저장하세요.")
+            .setNegativeButton("취소"){_,_->decision.complete(false)}
+            .setPositiveButton("저장"){_,_->decision.complete(true)}
+            .setOnCancelListener{decision.complete(false)}.create()
+        dialog.show()
+        return try{decision.await()}finally{dialog.dismiss()}
     }
 
     private fun showDiagnostics(){

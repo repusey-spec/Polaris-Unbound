@@ -26,7 +26,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 0.4",23f))
+        root.addView(text("Polaris Dual Account 0.6",23f))
         root.addView(text("독립 인증 · 읽기 전용 진단 · 재생 없음"))
         for(slot in Slot.entries){
             val row=LinearLayout(this)
@@ -36,6 +36,16 @@ class MainActivity:Activity(){
                 if(!busy)startActivity(Intent(this,if(slot==Slot.REPUSY)RepusyLogin::class.java else ParanLogin::class.java))
             })
             root.addView(row)
+            root.addView(button(slot.label+" 채널 선택 / 변경"){
+                if(!busy){
+                    if(AccountStore.read(this,slot)==null){
+                        Toast.makeText(this,"먼저 로그인하세요.",Toast.LENGTH_SHORT).show()
+                    }else{
+                        startActivity(Intent(this,if(slot==Slot.REPUSY)RepusyLogin::class.java else ParanLogin::class.java)
+                            .putExtra(LoginRoute.CHANNEL_MODE,true))
+                    }
+                }
+            })
         }
         run=button("두 계정 동시 조회"){refresh()}
         root.addView(run)
@@ -83,7 +93,7 @@ class MainActivity:Activity(){
             try{
                 val outcomes=supervisorScope{
                     accounts.map{(slot,account)->async(Dispatchers.IO){
-                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 0.4 "+it)}
+                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 0.6 "+it)}
                         log("begin")
                         val lib=Library(account,log)
                         try{
@@ -162,7 +172,7 @@ class MainActivity:Activity(){
         scope.launch{
             try{
                 val songs=withContext(Dispatchers.IO){
-                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 0.4 "+it)}.use{it.validate();it.songs(pl.id)}
+                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 0.6 "+it)}.use{it.validate();it.songs(pl.id)}
                 }
                 status.text=pl.title+" / "+pageLabel(songs)
                 showTracks(pl.title,songs)

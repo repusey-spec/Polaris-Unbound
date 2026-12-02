@@ -2,6 +2,13 @@ package app.polaris.dualaccount
 import org.junit.Test
 import org.junit.Assert.*
 class LoginRouteTest {
+    @Test fun activeChannelIdMatchesUpstream(){
+        assertEquals("channel",LoginRoute.channelDataId("channel||account"))
+        assertEquals("channel",LoginRoute.channelDataId("channel||"))
+        assertEquals("channel",LoginRoute.channelDataId("channel"))
+        assertNull(LoginRoute.channelDataId("||account"))
+        assertNull(LoginRoute.channelDataId(null))
+    }
     @Test fun httpsRedirectsDoNotDependOnHostAllowlist(){
         assertTrue(LoginRoute.allowsHttps("https","accounts.google.com"))
         assertTrue(LoginRoute.allowsHttps("https","consent.youtube.com"))

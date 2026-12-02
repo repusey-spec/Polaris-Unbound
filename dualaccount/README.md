@@ -11,3 +11,6 @@ Removes the HTTPS host allowlist after 0.2 diagnostics showed a blocked HTTPS re
 
 ## 0.4
 Same application ID, signer, per-slot account encryption, WebView data and login code as 0.3. Independent stage outcomes and sanitized query diagnostics. Library/track list browsing uses the original authenticated InnerTube transport with expanded read-only response parser, multiple continuation tokens, and no requirement for playlistSetVideoId or thumbnail on song rows. Partial continuation failures retain fetched rows. Recommendation and account validation use the existing InterTune code. No live account test in CI.
+
+## 0.6
+Based on 0.4; no redundant sorted library requests. Existing package, signer, encrypted account schema and WebView profiles unchanged. Explicit channel-change mode keeps cookies, opens official Music UI and optional official YouTube channel switcher; never auto-saves in this mode. Manual capture verifies account API and shows returned channel for explicit confirmation. Uses first DATASYNC_ID component as pinned upstream does. Previous encrypted account is retained if selection is cancelled or verification fails. Existing saved credentials are not migrated or overwritten on update. Diagnostics retain 500 lines. Real device channel switching remains to be tested.
