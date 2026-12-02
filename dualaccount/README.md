@@ -1,0 +1,4 @@
+# Polaris Dual Account 0.1
+Independent package app.polaris.dualaccount; read-only diagnostic build.
+InterTune v0.12.10 commit 4ff39e9e12a20f93d5dfd24c52fe925cbbb50020. Reuses upstream GPL-3.0 parsers; source prepared by prepare.py. No player, Android Auto, WireGuard, Python runtime, or production app changes.
+Sign in to each slot using the official Google page in its own WebView process, then explicitly save on music.youtube.com. Android Keystore AES-GCM, one private file per slot. No credential logging or third-party transfer. Google may reject embedded WebView sign-in; do not bypass restrictions. Both account identities must be verified. Refresh independently in parallel; counts and titles, bounded continuations, recommendations interleaved by video ID. In-memory list results only; encrypted authentication survives restarts. Network uses Android routing, not production app's integrated VPN. Test in a network that can access YouTube Music.
