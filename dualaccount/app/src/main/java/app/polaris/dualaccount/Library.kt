@@ -74,8 +74,31 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
     }
     suspend fun playlists():Page<Playlist> =
         browse("FEmusic_liked_playlists",true,"playlists"){Playlist(it.id,it.title,it.detail)}
-    suspend fun songs(id:String):Page<Track> =
-        browse("VL"+id.removePrefix("VL"),false,if(id=="LM")"likes" else "playlist tracks"){Track(it.id,it.title,it.detail)}
+    suspend fun songs(id:String,onPage:suspend (Page<Track>)->Unit={}):Page<Track> {
+        if(id=="LM")return browse("VLLM",false,"likes"){Track(it.id,it.title,it.detail)}.also{onPage(it)}
+        val first=withTimeout(12000){client.playlist(id.removePrefix("VL")).getOrThrow()}
+        val tracks=linkedMapOf<String,Track>()
+        first.songs.forEach{tracks.putIfAbsent(it.id,it.track())}
+        var next=first.songsContinuation
+        // Only the playlist shelf's own continuation, never the section/recommendation token.
+        val seen=HashSet<String>()
+        var complete=next==null&&tracks.isNotEmpty()
+        onPage(Page(tracks.values.toList(),complete))
+        log("playlist primary first="+tracks.size+" next="+(next!=null))
+        while(next!=null&&seen.size<40&&seen.add(next)){
+            val token=next
+            val page=stage("playlist primary page "+(seen.size+1),log){withTimeout(8000){client.playlistContinuation(token).getOrThrow()}}.value?:break
+            if(page.songs.isEmpty()&&page.continuation!=null)break
+            val before=tracks.size
+            page.songs.forEach{tracks.putIfAbsent(it.id,it.track())}
+            next=page.continuation
+            complete=next==null
+            onPage(Page(tracks.values.toList(),complete))
+            if(tracks.size==before&&next!=null)break
+        }
+        log("playlist primary total="+tracks.size+" complete="+complete+" pages="+(seen.size+1))
+        return Page(tracks.values.toList(),complete)
+    }
     suspend fun picks():Pair<Page<Track>,String> {
         var home=withTimeout(20000){client.home().getOrThrow()}
         var n=0

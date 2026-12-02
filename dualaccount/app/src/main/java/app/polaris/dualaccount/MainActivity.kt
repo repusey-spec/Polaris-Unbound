@@ -19,6 +19,16 @@ class MainActivity:Activity(){
     private val views=mutableMapOf<Slot,LinearLayout>()
     private lateinit var mixed:LinearLayout
     private var busy=false
+    private val trackCache=linkedMapOf<String,Page<Track>>()
+    private fun sourceShown()=getSharedPreferences("dual_display",MODE_PRIVATE).getBoolean("source",false)
+    private fun cacheKey(slot:Slot,a:Account,id:String)=slot.name+"|"+a.identity()+"|"+a.dataId.orEmpty()+"|"+id
+    private fun keepCache(key:String,p:Page<Track>){
+        if(p.items.isEmpty()&&!p.complete)return
+        val old=trackCache[key]
+        if(old?.complete==true&&!p.complete)return
+        trackCache[key]=p
+        while(trackCache.size>24)trackCache.remove(trackCache.keys.first())
+    }
     private lateinit var playback:EngineBridge
     private lateinit var nowPlaying:TextView
     private fun text(s:String,size:Float=15f)=TextView(this).apply{text=s;textSize=size;setPadding(8,8,8,8)}
@@ -28,7 +38,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 1.1",23f))
+        root.addView(text("Polaris 7.00 · 듀얼 계정",23f))
         root.addView(text("Polaris 6.37 재생 엔진 · 독립 계정 조회 · 서버 기록/계정 쓰기 차단"))
         nowPlaying=text("재생 서비스 연결 중…",16f)
         root.addView(nowPlaying)
@@ -62,6 +72,14 @@ class MainActivity:Activity(){
                 }.setNegativeButton("취소",null).show()
         }
         root.addView(authButton)
+        root.addView(CheckBox(this).apply{
+            text="추천곡 출처 표시 (R / P / RP)"
+            isChecked=sourceShown()
+            setOnCheckedChangeListener{_,checked->
+                getSharedPreferences("dual_display",MODE_PRIVATE).edit().putBoolean("source",checked).apply()
+                render()
+            }
+        })
         for(slot in Slot.entries){
             val row=LinearLayout(this)
             val t=text(slot.label+" : 미로그인")
@@ -84,7 +102,7 @@ class MainActivity:Activity(){
         run=button("두 계정 동시 조회"){refresh()}
         root.addView(run)
         root.addView(button("로그인·조회 진단 복사"){
-            val report=Slot.entries.joinToString("\n\n"){it.label+"\n"+LoginDiagnostics.read(this,it)}+"\n\nplayback 1.1\n"+playback.diagnostics()
+            val report=Slot.entries.joinToString("\n\n"){it.label+"\n"+LoginDiagnostics.read(this,it)}+"\n\nplayback 7.00\n"+playback.diagnostics()
             (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Polaris Login",report))
             Toast.makeText(this,"로그인·조회 진단 복사 완료",Toast.LENGTH_SHORT).show()
@@ -127,7 +145,7 @@ class MainActivity:Activity(){
             try{
                 val outcomes=supervisorScope{
                     accounts.map{(slot,account)->async(Dispatchers.IO){
-                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 1.1 "+it)}
+                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 7.00 "+it)}
                         log("begin")
                         val lib=Library(account,log)
                         try{
@@ -192,7 +210,27 @@ class MainActivity:Activity(){
         val b=result[Slot.PARAN]?.picks?.value?.first?.items.orEmpty()
         val tracks=mix(a,b)
         mixed.addView(text("혼합 "+tracks.size+"곡 (A "+a.size+" / B "+b.size+")"))
-        for((i,t) in tracks.withIndex())mixed.addView(button(t.title+" · "+t.artist){playback.play(tracks,i)}.apply{isAllCaps=false})
+        val ai=a.map{it.id}.toHashSet();val bi=b.map{it.id}.toHashSet()
+        for((i,t) in tracks.withIndex()){
+            val marker=if(t.id in ai&&t.id in bi)"RP" else if(t.id in ai)"R" else "P"
+            val row=LinearLayout(this).apply{gravity=android.view.Gravity.CENTER_VERTICAL}
+            if(sourceShown()){
+                val badge=text(marker,11f).apply{
+                    gravity=android.view.Gravity.CENTER
+                    val bg=android.graphics.drawable.GradientDrawable().apply{
+                        shape=android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(android.graphics.Color.TRANSPARENT)
+                        setStroke(1,android.graphics.Color.GRAY)
+                    }
+                    background=bg
+                    setPadding(0,0,0,0)
+                }
+                val px=(26*resources.displayMetrics.density).toInt()
+                row.addView(badge,LinearLayout.LayoutParams(px,px))
+            }
+            row.addView(button(t.title+" · "+t.artist){playback.play(tracks,i)}.apply{isAllCaps=false},LinearLayout.LayoutParams(0,-2,1f))
+            mixed.addView(row)
+        }
     }
     private fun showTracks(title:String,page:Page<Track>){
         val items=page.items.mapIndexed{i,t->(i+1).toString()+". "+t.title+" · "+t.artist}.toTypedArray()
@@ -202,17 +240,45 @@ class MainActivity:Activity(){
     private fun open(slot:Slot,pl:Playlist){
         if(busy)return
         val a=AccountStore.read(this,slot)?:return
+        val key=cacheKey(slot,a,pl.id)
+        var visible=trackCache[key]?:Page<Track>(emptyList(),false)
+        val adapter=ArrayAdapter<String>(this,android.R.layout.simple_list_item_1)
+        val list=ListView(this).apply{this.adapter=adapter}
+        val dlg=AlertDialog.Builder(this).setTitle(pl.title+" / 조회 중…")
+            .setView(list).setPositiveButton("닫기",null).create()
+        fun display(p:Page<Track>,loading:Boolean){
+            visible=p
+            adapter.clear();adapter.addAll(p.items.mapIndexed{i,t->"${i+1}. ${t.title} · ${t.artist}"})
+            dlg.setTitle(pl.title+" / "+pageLabel(p)+if(loading)" · 갱신 중" else "")
+        }
+        list.setOnItemClickListener{_,_,which,_->
+            if(which in visible.items.indices){playback.play(visible.items,which);dlg.dismiss()}
+        }
+        dlg.show();display(visible,true)
         busy=true;run.isEnabled=false;status.text=pl.title+" 조회 중…"
         scope.launch{
             try{
                 val songs=withContext(Dispatchers.IO){
-                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 1.1 "+it)}.use{it.validate();it.songs(pl.id)}
+                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 7.00 "+it)}.use{
+                        it.validate()
+                        it.songs(pl.id){p->withContext(Dispatchers.Main){
+                            if(AccountStore.read(this@MainActivity,slot)?.identity()==a.identity()&&AccountStore.read(this@MainActivity,slot)?.dataId==a.dataId){
+                                keepCache(key,p)
+                                if(dlg.isShowing&&(visible.items.isEmpty()||!visible.complete))display(p,true)
+                            }
+                        }}
+                    }
                 }
-                status.text=pl.title+" / "+pageLabel(songs)
-                showTracks(pl.title,songs)
+                val current=AccountStore.read(this@MainActivity,slot)
+                if(current?.identity()==a.identity()&&current.dataId==a.dataId){
+                    keepCache(key,songs)
+                    val final=trackCache[key]?:songs
+                    status.text=pl.title+" / "+pageLabel(final)
+                    if(dlg.isShowing)display(final,false)
+                }else if(dlg.isShowing)dlg.dismiss()
             }catch(e:CancellationException){
-                if(e is TimeoutCancellationException)status.text="조회 시간 초과" else throw e
-            }catch(e:Exception){status.text="플리 조회 실패: "+e.javaClass.simpleName}
+                if(e is TimeoutCancellationException){status.text="조회 시간 초과";if(dlg.isShowing)display(visible,false)}else throw e
+            }catch(e:Exception){status.text="플리 조회 실패: "+e.javaClass.simpleName;if(dlg.isShowing)display(visible,false)}
             finally{busy=false;run.isEnabled=true}
         }
     }

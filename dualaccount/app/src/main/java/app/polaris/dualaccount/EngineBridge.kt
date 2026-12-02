@@ -63,8 +63,8 @@ internal class EngineBridge(private val context:Context,private val display:(Str
                 artists=listOf(MediaMetadata.Artist(null,t.artist)),duration=-1,
                 thumbnailUrl="https://i.ytimg.com/vi/"+t.id+"/hqdefault.jpg",genre=null)}
             log("native queue size="+items.size+" index="+index+" auth="+(selected(context)?.label?:"none"))
-            svc.playQueue(ListQueue(title="Polaris Dual Account",items=items,startIndex=index,songPicked=true),
-                playWhenReady=true,replace=true,title="Polaris Dual Account")
+            svc.playQueue(ListQueue(title="Polaris 7 듀얼 계정",items=items,startIndex=index,songPicked=true),
+                playWhenReady=true,replace=true,title="Polaris 7 듀얼 계정")
         }catch(e:Exception){log("queue error "+e.javaClass.simpleName);display("재생 요청 실패 "+e.javaClass.simpleName)}
     }
     fun previous(){service?.player?.seekToPreviousMediaItem()}
