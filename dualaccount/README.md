@@ -5,3 +5,6 @@ Sign in to each slot using the official Google page in its own WebView process, 
 
 ## 0.2
 Preserves 0.1 package, signer, encrypted per-slot data, library and recommendation modules. Restores InterTune-style main-frame app-link handling and page-history/finish observation. Allows HTTPS Google/YouTube family navigation and leaves internal frames alone. Automatically verifies only on the actual music.youtube.com page with a session cookie. Per-slot reset only at explicit sign-in; no 2FA bypass. Copyable bounded diagnostic contains no raw URL, cookie, account identity or token. Actual sign-in success must be verified on device.
+
+## 0.3
+Removes the HTTPS host allowlist after 0.2 diagnostics showed a blocked HTTPS redirect. Normal HTTPS navigation and bounded app-link recovery; non-HTTPS main-frame navigation remains blocked, TLS errors remain fatal. Login capture is still strictly on https://music.youtube.com, using independent slot storage and verified account identity. Diagnostics include sanitized hostnames only (never paths, query strings, tokens or cookies). No changes to library or account store.

@@ -29,12 +29,12 @@ class ParanLogin : LoginActivity(Slot.PARAN)
 internal object LoginRoute {
     fun isMusic(scheme:String?,host:String?) = scheme=="https" && host=="music.youtube.com"
     fun isAppLink(scheme:String?) = scheme?.lowercase() in setOf("intent","market","android-app")
-    fun trustedHost(host:String?):Boolean {
-        val h=host?.lowercase() ?: return false
-        return h=="google.com" || h.endsWith(".google.com") ||
-            h=="youtube.com" || h.endsWith(".youtube.com") ||
-            h=="gstatic.com" || h.endsWith(".gstatic.com")
-    }
+    // Navigation is not authentication: allow normal HTTPS redirects, while
+    // capture remains restricted to the exact YouTube Music HTTPS origin.
+    fun allowsHttps(scheme:String?,host:String?) =
+        scheme.equals("https",ignoreCase=true) && !host.isNullOrBlank()
+    fun diagnosticHost(host:String?):String =
+        host?.lowercase()?.takeIf { it.length<=253 && it.matches(Regex("[a-z0-9.-]+")) } ?: "(none)"
 }
 open class LoginActivity(private val slot: Slot) : Activity() {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
@@ -55,11 +55,11 @@ open class LoginActivity(private val slot: Slot) : Activity() {
     private fun record(event:String)=LoginDiagnostics.add(this,slot,event)
     private fun safeHost(url:String?):String {
         val u=runCatching{Uri.parse(url.orEmpty())}.getOrNull()
-        val host=u?.host?.lowercase()
-        return if(LoginRoute.trustedHost(host)) host.orEmpty() else "(other)"
+        return LoginRoute.diagnosticHost(u?.host)
     }
     private fun updatePage(url:String?,event:String) {
-        address.text=if(url==null)"페이지 준비 중" else "HTTPS 페이지: "+safeHost(url)
+        val scheme=runCatching{Uri.parse(url.orEmpty()).scheme}.getOrNull()
+        address.text=if(url==null)"페이지 준비 중" else (if(scheme=="https")"HTTPS: " else "페이지: ")+safeHost(url)
         record(event+" host="+safeHost(url))
         if(!isMusic(url)){
             autoAttempted=false
@@ -134,16 +134,18 @@ open class LoginActivity(private val slot: Slot) : Activity() {
                     if(!req.isForMainFrame)return false
                     val u=req.url
                     if(LoginRoute.isAppLink(u.scheme)){
-                        val origin=Uri.parse(view.url.orEmpty())
-                        if(origin.scheme=="https"&&LoginRoute.trustedHost(origin.host)&&appLinksTaken++<2){
+                        if(appLinksTaken++<2){
                             record("app link redirected to Music")
                             view.loadUrl("https://music.youtube.com/")
                         }else record("app link ignored")
                         return true
                     }
-                    if(u.scheme=="https"&&LoginRoute.trustedHost(u.host))return false
-                    record("main navigation blocked scheme="+(if(u.scheme=="https")"https" else "other")+" host="+safeHost(u.toString()))
-                    status.text="외부 페이지 이동 제한 — 진단 기록 확인"
+                    if(LoginRoute.allowsHttps(u.scheme,u.host)){
+                        record("https navigation allowed host="+LoginRoute.diagnosticHost(u.host))
+                        return false
+                    }
+                    record("non-HTTPS navigation blocked host="+LoginRoute.diagnosticHost(u.host))
+                    status.text="HTTPS 이외의 페이지 이동 제한 — 진단 기록 확인"
                     return true
                 }
                 override fun onPageStarted(view:WebView,url:String?,favicon:android.graphics.Bitmap?){
@@ -178,7 +180,7 @@ open class LoginActivity(private val slot: Slot) : Activity() {
         }
         layout.addView(web,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         setContentView(layout)
-        record("open WebView "+(WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"))
+        record("open 0.3 WebView "+(WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"))
         if(state!=null&&web.restoreState(state)!=null){
             record("restored browser history")
         }else{

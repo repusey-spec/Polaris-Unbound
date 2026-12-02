@@ -8,7 +8,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Per-process, per-slot bounded diagnostics. Callers supply only safe event labels,
- * allowlisted host names, error codes and exception class names. No URLs or credentials. */
+ * sanitized host names, error codes and exception class names. No URL paths, query strings or credentials. */
 internal object LoginDiagnostics {
     private fun file(ctx:Context,slot:Slot)=AtomicFile(File(ctx.noBackupFilesDir,"login_diag_"+slot.label+".txt"))
     fun read(ctx:Context,slot:Slot):String=runCatching{

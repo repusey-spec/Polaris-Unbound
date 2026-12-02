@@ -26,7 +26,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 0.2",23f))
+        root.addView(text("Polaris Dual Account 0.3",23f))
         root.addView(text("독립 인증 · 읽기 전용 진단 · 재생 없음"))
         for(slot in Slot.entries){
             val row=LinearLayout(this)
