@@ -7,8 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
-data class Track(val id:String,val title:String,val artist:String)
-data class Playlist(val id:String,val title:String,val count:String)
+data class Track(val id:String,val title:String,val artist:String,val thumbnail:String?=null)
+data class Playlist(val id:String,val title:String,val count:String,val thumbnail:String?=null)
 data class Page<T>(val items:List<T>,val complete:Boolean)
 data class Stage<T>(val value:T?=null,val error:String?=null)
 data class LibraryResult(val name:String,val playlists:Stage<Page<Playlist>>,val likes:Stage<Page<Track>>,val picks:Stage<Pair<Page<Track>,String>>)
@@ -21,7 +21,7 @@ fun mix(a:List<Track>,b:List<Track>):List<Track> {
         }
     }
 }
-private fun SongItem.track()=Track(id,title,artists.joinToString(", "){it.name})
+private fun SongItem.track()=Track(id,title,artists.joinToString(", "){it.name},thumbnail)
 fun failureCode(e:Exception):String {
     if(e is TimeoutCancellationException)return "Timeout"
     return e.javaClass.simpleName.take(80)
@@ -73,9 +73,9 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
         return Page(items.values.toList(),complete)
     }
     suspend fun playlists():Page<Playlist> =
-        browse("FEmusic_liked_playlists",true,"playlists"){Playlist(it.id,it.title,it.detail)}
+        browse("FEmusic_liked_playlists",true,"playlists"){Playlist(it.id,it.title,it.detail,it.thumbnail)}
     suspend fun songs(id:String,onPage:suspend (Page<Track>)->Unit={}):Page<Track> {
-        if(id=="LM")return browse("VLLM",false,"likes"){Track(it.id,it.title,it.detail)}.also{onPage(it)}
+        if(id=="LM")return browse("VLLM",false,"likes"){Track(it.id,it.title,it.detail,it.thumbnail)}.also{onPage(it)}
         val first=withTimeout(12000){client.playlist(id.removePrefix("VL")).getOrThrow()}
         val tracks=linkedMapOf<String,Track>()
         first.songs.forEach{tracks.putIfAbsent(it.id,it.track())}
@@ -122,5 +122,6 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
         log("picks total="+tracks.size+" pages="+(n+1)+" target=30")
         return Page(tracks,complete&&(tracks.size>=30||home.continuation==null)) to (chosen?.title?:"추천 선반 없음")
     }
+    suspend fun writeLike(id:String,like:Boolean):Boolean = client.writeLike702(id,like)
     override fun close()=client.close()
 }

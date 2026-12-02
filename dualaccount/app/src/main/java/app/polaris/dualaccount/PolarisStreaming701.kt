@@ -200,7 +200,7 @@ fun PolarisStreaming701(connection:PlayerConnection?,openLibrary:()->Unit,openSe
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Slot.entries.forEach{s->
                         val v=views[s]
-                        Tile701(s.label+" 플리",v?.playlists?.items?.count{it.id!="LM"}?.let{"$it 개"}?:"계정 연결",false,Modifier.weight(1f)){
+                        Tile701(s.label+" playlist",v?.playlists?.items?.count{it.id!="LM"}?.let{"$it 개"}?:"계정 연결",false,Modifier.weight(1f)){
                             if(AccountStore.read(context,s)==null)context.startActivity(Intent(context,MainActivity::class.java))
                             else activeSlot=s
                         }
@@ -230,7 +230,7 @@ fun PolarisStreaming701(connection:PlayerConnection?,openLibrary:()->Unit,openSe
             }
             item{
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("혼합 추천곡",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                    Text("Recommendations",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
                     Text(combined.size.toString()+"곡",style=MaterialTheme.typography.labelMedium)
                 }
                 views.values.mapNotNull{it.error}.distinct().forEach{Text("조회 일부 실패: "+it,style=MaterialTheme.typography.bodySmall)}
@@ -262,7 +262,7 @@ fun PolarisStreaming701(connection:PlayerConnection?,openLibrary:()->Unit,openSe
             Text(t.artist,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(source!=null)Surface(shape=CircleShape,border=BorderStroke(1.dp,MaterialTheme.colorScheme.onSurfaceVariant),modifier=Modifier.size(28.dp)){
-            Box(contentAlignment=Alignment.Center){Text(source,style=MaterialTheme.typography.labelSmall)}
+            Box(contentAlignment=Alignment.Center){Text(if(source=="RP")"ⓇⓅ" else if(source=="R")"Ⓡ" else "Ⓟ",color=if(source=="P")androidx.compose.ui.graphics.Color(0xFFB77B47) else androidx.compose.ui.graphics.Color(0xFF4D9CE6),style=MaterialTheme.typography.labelSmall)}
         }
         Icon(painterResource(R.drawable.play),null,Modifier.size(24.dp))
     }

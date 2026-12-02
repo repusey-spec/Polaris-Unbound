@@ -2,7 +2,7 @@ package com.zionhuang.innertube
 
 import kotlinx.serialization.json.*
 
-data class DualBrowseRow(val id:String,val title:String,val detail:String)
+data class DualBrowseRow(val id:String,val title:String,val detail:String,val thumbnail:String?=null)
 data class DualBrowsePage(val rows:List<DualBrowseRow>,val next:List<String>,val recognized:Boolean,val seen:Int,val dropped:Int)
 
 /** Read-only parser for playlist library / song list responses, including modern append actions.
@@ -34,18 +34,19 @@ object DualBrowseParser {
             seen++
             val main=r.col(0)
             val title=main.label().ifBlank{r.at("title").label()}
+            val thumb=r.at("thumbnail","musicThumbnailRenderer","thumbnail","thumbnails").arr().lastOrNull().at("url").str()
             val eps=listOfNotNull(r.endpoint(),main.runEndpoint(),r.at("title").runEndpoint())
             if(playlists){
                 val browse=eps.firstNotNullOfOrNull{it.at("browseEndpoint","browseId").str()}
                 val type=eps.firstNotNullOfOrNull{it.at("browseEndpoint","browseEndpointContextSupportedConfigs","browseEndpointContextMusicConfig","pageType").str()}
                 val id=if(browse?.startsWith("VL")==true && type!="MUSIC_PAGE_TYPE_ALBUM")validId(browse.removePrefix("VL"))
                     else if(type=="MUSIC_PAGE_TYPE_PLAYLIST")validId(browse) else null
-                if(id!=null&&title.isNotBlank())rows.add(DualBrowseRow(id,title,r.col(1).label().ifBlank{r.at("subtitle").label()}))
+                if(id!=null&&title.isNotBlank())rows.add(DualBrowseRow(id,title,r.col(1).label().ifBlank{r.at("subtitle").label()},thumb))
                 else dropped++
             }else{
                 val id=validId(r.at("playlistItemData","videoId").str()
                     ?:eps.firstNotNullOfOrNull{it.at("watchEndpoint","videoId").str()})
-                if(id!=null&&title.isNotBlank())rows.add(DualBrowseRow(id,title,r.col(1).label().ifBlank{r.at("subtitle").label()}))
+                if(id!=null&&title.isNotBlank())rows.add(DualBrowseRow(id,title,r.col(1).label().ifBlank{r.at("subtitle").label()},thumb))
                 else dropped++
             }
         }
