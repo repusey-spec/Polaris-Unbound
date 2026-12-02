@@ -16,6 +16,12 @@ class DualBrowseParserTest {
         assertEquals("video_1",p.rows.single().id)
         assertEquals(listOf("next"),p.next)
     }
+    @Test fun rowPlayEndpointAndDropReasons(){
+        val p=DualBrowseParser.parse("""{"contents":{"gridRenderer":{"items":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"My playlist"}]},"thumbnailOverlay":{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":"PL123"}}}}}}}},{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Album"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"MPRE123"}}}}]}}}""",true)
+        assertEquals(listOf("PL123"),p.rows.map{it.id})
+        assertEquals(1,p.dropped)
+        assertTrue(p.diagnostics.any{it.contains("dropped album")})
+    }
     @Test fun unknownAndEmptyAreDifferent(){
         assertFalse(DualBrowseParser.parse("""{"contents":{}}""",false).recognized)
         assertTrue(DualBrowseParser.parse("""{"continuationContents":{"gridContinuation":{"items":[]}}}""",true).recognized)

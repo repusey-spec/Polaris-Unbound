@@ -40,12 +40,14 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
     suspend fun validate():String {
         val info=withTimeout(20000){client.accountInfo().getOrThrow()}
         val live=Account("",null,null,info.name,info.email,info.channelHandle)
+        log("identity dataIdPresent="+(!account.dataId.isNullOrBlank())+" visitorPresent="+(!account.visitor.isNullOrBlank()))
         log("identity emailPresent="+(!live.email.isNullOrBlank())+" handlePresent="+(!live.handle.isNullOrBlank())+" match="+(live.identity()==account.identity()))
         check(live.hasIdentity() && live.identity()==account.identity()){"identity mismatch"}
         return live.name
     }
-    private suspend fun <T> browse(id:String,playlists:Boolean,tag:String,map:(com.zionhuang.innertube.DualBrowseRow)->T):Page<T>{
-        val first=withTimeout(20000){client.dualBrowse(id,null,playlists)}
+    private suspend fun <T> browse(id:String?,playlists:Boolean,tag:String,initialToken:String?=null,map:(com.zionhuang.innertube.DualBrowseRow)->T):Page<T>{
+        val first=withTimeout(20000){client.dualBrowse(id,initialToken,playlists)}
+        first.diagnostics.forEach{log("$tag "+it)}
         log("$tag page=1 rows="+first.rows.size+" seen="+first.seen+" dropped="+first.dropped+" next="+first.next.size+" shape="+first.recognized)
         check(first.recognized){"unrecognized browse layout"}
         val items=linkedMapOf<String,T>()
@@ -64,6 +66,7 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
             if(part==null){complete=false;continue}
             page++
             log("$tag page=$page rows="+part.rows.size+" seen="+part.seen+" dropped="+part.dropped+" next="+part.next.size+" shape="+part.recognized)
+            part.diagnostics.forEach{log("$tag "+it)}
             if(!part.recognized){complete=false;continue}
             part.rows.forEach{items.putIfAbsent(it.id,map(it))}
             part.next.forEach{if(it in seen){complete=false}else if(it !in pending)pending.add(it)}
@@ -72,8 +75,27 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
         log("$tag total="+items.size+" pages=$page complete=$complete")
         return Page(items.values.toList(),complete)
     }
-    suspend fun playlists():Page<Playlist> =
-        browse("FEmusic_liked_playlists",true,"playlists"){Playlist(it.id,it.title,it.detail)}
+    suspend fun playlists():Page<Playlist> {
+        val found=linkedMapOf<String,Playlist>()
+        var complete=false
+        // Each route uses the same verified account client; do not change cookies,
+        // dataSyncId, or guess account indices. Sort tokens are pinned InterTune constants.
+        val routes=listOf(
+            Triple("FEmusic_liked_playlists",null,"playlists default"),
+            Triple(null,"4qmFsgIrEhdGRW11c2ljX2xpa2VkX3BsYXlsaXN0cxoQZ2dNR0tnUUlBUkFBb0FZQg%3D%3D","playlists alphabetical"),
+            Triple(null,"4qmFsgIrEhdGRW11c2ljX2xpa2VkX3BsYXlsaXN0cxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D","playlists recent")
+        )
+        for((id,token,tag) in routes){
+            val result=stage(tag,log){
+                browse(id,true,tag,token){Playlist(it.id,it.title,it.detail)}
+            }.value ?: continue
+            result.items.forEach{found.putIfAbsent(it.id,it)}
+            complete=complete||result.complete
+        }
+        check(complete||found.isNotEmpty()){"all playlist routes failed"}
+        log("playlists merged="+found.size+" completeRoute="+complete)
+        return Page(found.values.toList(),complete)
+    }
     suspend fun songs(id:String):Page<Track> =
         browse("VL"+id.removePrefix("VL"),false,if(id=="LM")"likes" else "playlist tracks"){Track(it.id,it.title,it.detail)}
     suspend fun picks():Pair<Page<Track>,String> {

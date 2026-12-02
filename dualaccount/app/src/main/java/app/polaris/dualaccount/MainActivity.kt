@@ -26,7 +26,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 0.4",23f))
+        root.addView(text("Polaris Dual Account 0.5",23f))
         root.addView(text("독립 인증 · 읽기 전용 진단 · 재생 없음"))
         for(slot in Slot.entries){
             val row=LinearLayout(this)
@@ -83,7 +83,7 @@ class MainActivity:Activity(){
             try{
                 val outcomes=supervisorScope{
                     accounts.map{(slot,account)->async(Dispatchers.IO){
-                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 0.4 "+it)}
+                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 0.5 "+it)}
                         log("begin")
                         val lib=Library(account,log)
                         try{
@@ -162,7 +162,7 @@ class MainActivity:Activity(){
         scope.launch{
             try{
                 val songs=withContext(Dispatchers.IO){
-                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 0.4 "+it)}.use{it.validate();it.songs(pl.id)}
+                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 0.5 "+it)}.use{it.validate();it.songs(pl.id)}
                 }
                 status.text=pl.title+" / "+pageLabel(songs)
                 showTracks(pl.title,songs)

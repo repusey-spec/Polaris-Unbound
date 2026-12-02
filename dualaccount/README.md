@@ -11,3 +11,6 @@ Removes the HTTPS host allowlist after 0.2 diagnostics showed a blocked HTTPS re
 
 ## 0.4
 Same application ID, signer, per-slot account encryption, WebView data and login code as 0.3. Independent stage outcomes and sanitized query diagnostics. Library/track list browsing uses the original authenticated InnerTube transport with expanded read-only response parser, multiple continuation tokens, and no requirement for playlistSetVideoId or thumbnail on song rows. Partial continuation failures retain fetched rows. Recommendation and account validation use the existing InterTune code. No live account test in CI.
+
+## 0.5
+Retains 0.4 authentication and recommendations unchanged. Compares existing InterTune playlist sorting continuation routes in the verified account, unions results by playlist ID, diagnoses skipped renderer entries (titles only, locally copied), and recognizes playlist play endpoints. No guessing alternate accounts or changing stored credentials. A successful response is not proof the full actual library was returned.
