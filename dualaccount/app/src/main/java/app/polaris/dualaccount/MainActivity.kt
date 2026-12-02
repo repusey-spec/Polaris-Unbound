@@ -26,7 +26,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 0.1",23f))
+        root.addView(text("Polaris Dual Account 0.2",23f))
         root.addView(text("독립 인증 · 읽기 전용 진단 · 재생 없음"))
         for(slot in Slot.entries){
             val row=LinearLayout(this)
@@ -39,6 +39,12 @@ class MainActivity:Activity(){
         }
         run=button("두 계정 동시 조회"){refresh()}
         root.addView(run)
+        root.addView(button("로그인 진단 복사"){
+            val report=Slot.entries.joinToString("\n\n"){it.label+"\n"+LoginDiagnostics.read(this,it)}
+            (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Polaris Login",report))
+            Toast.makeText(this,"로그인 진단 복사 완료",Toast.LENGTH_SHORT).show()
+        })
         status=text("계정 2개를 로그인하세요.")
         root.addView(status)
         for(slot in Slot.entries){

@@ -1,7 +1,7 @@
-name: Polaris Dual Account 0.1
+name: Polaris Dual Account 0.2
 on:
   push:
-    branches: [test/dual-account-0.1]
+    branches: [test/dual-account-0.2]
     paths: ['dualaccount/**', '.github/workflows/polaris-dual-account-01.yml']
   workflow_dispatch:
 permissions:
@@ -23,12 +23,12 @@ jobs:
       - name: Pin InterTune and prepare standalone module
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v0.12.10 https://github.com/ItzSkyeYT/InterTune.git "$RUNNER_TEMP/dual"
+          git clone --depth 1 --branch v0.22.10 https://github.com/ItzSkyeYT/InterTune.git "$RUNNER_TEMP/dual"
           test "$(git -C "$RUNNER_TEMP/dual" rev-parse HEAD)" = 4ff39e9e12a20f93d5dfd24c52fe925cbbb50020
           python3 dualaccount/prepare.py "$RUNNER_TEMP/dual"
           base64 -d .github/polaris-debug.keystore.b64 > "$RUNNER_TEMP/dual/polaris.jks"
           chmod +x "$RUNNER_TEMP/dual/gradlew"
-      - name: Compile and verify recommendation unit tests
+      - name: Compile and verify login and recommendation unit tests
         run: |
           cd "$RUNNER_TEMP/dual"
           ./gradlew --build-cache :dualapp:testDebugUnitTest :dualapp:assembleDebug --stacktrace --max-workers=2
@@ -36,16 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p delivery
-          cp "$RUNNER_TEMP/dual/dualapp/build/outputs/apk/debug/dualapp-debug.apk" delivery/Polaris_Dual_Account_0.1.apk
-          APK=delivery/Polaris_Dual_Account_0.1.apk
+          cp "$RUNNER_TEMP/dual/dualapp/build/outputs/apk/debug/dualapp-debug.apk" delivery/Polaris_Dual_Account_0.2.apk
+          APK=delivery/Polaris_Dual_Account_0.2.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | tee delivery/badging.txt
-          grep -F "package: name='app.polaris.dualaccount' versionCode='1' versionName='0.1'" delivery/badging.txt
+          grep -F "package: name='app.polaris.dualaccount' versionCode='2' versionName='0.2'" delivery/badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | tee delivery/signature.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: 477721bae3a205d4e6369e76482868978b74931a0b2c4dfe85f3b07a7b40bea8' delivery/signature.txt
           sha256sum "$APK" > delivery/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Polaris-Dual-Account-0.1-APK
+          name: Polaris-Dual-Account-0.2-APK
           path: delivery/
           if-no-files-found: error
           retention-days: 14
