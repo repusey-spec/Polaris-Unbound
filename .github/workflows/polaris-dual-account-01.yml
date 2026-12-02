@@ -23,7 +23,7 @@ jobs:
       - name: Pin InterTune and prepare standalone module
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v0.22.10 https://github.com/ItzSkyeYT/InterTune.git "$RUNNER_TEMP/dual"
+          git clone --depth 1 --branch v0.12.10 https://github.com/ItzSkyeYT/InterTune.git "$RUNNER_TEMP/dual"
           test "$(git -C "$RUNNER_TEMP/dual" rev-parse HEAD)" = 4ff39e9e12a20f93d5dfd24c52fe925cbbb50020
           python3 dualaccount/prepare.py "$RUNNER_TEMP/dual"
           base64 -d .github/polaris-debug.keystore.b64 > "$RUNNER_TEMP/dual/polaris.jks"
