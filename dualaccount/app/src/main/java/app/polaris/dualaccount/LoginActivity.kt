@@ -42,7 +42,7 @@ open class LoginActivity(private val slot: Slot) : Activity() {
     private lateinit var status:TextView
     private lateinit var address:TextView
     private lateinit var save:Button
-    private lateinit var progress:ProgressBar
+    private lateinit var loadingBar:ProgressBar
     private var checking=false
     private var autoAttempted=false
     private var appLinksTaken=0
@@ -111,8 +111,8 @@ open class LoginActivity(private val slot: Slot) : Activity() {
         }},LinearLayout.LayoutParams(0,-2,1f))
         controls.addView(Button(this).apply{ text="진단";setOnClickListener{showDiagnostics()} },LinearLayout.LayoutParams(0,-2,1f))
         layout.addView(controls)
-        progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
-        layout.addView(progress,LinearLayout.LayoutParams(-1,6))
+        loadingBar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
+        layout.addView(loadingBar,LinearLayout.LayoutParams(-1,6))
         web=WebView(this).apply{
             settings.javaScriptEnabled=true
             settings.domStorageEnabled=true
@@ -124,8 +124,8 @@ open class LoginActivity(private val slot: Slot) : Activity() {
             CookieManager.getInstance().setAcceptThirdPartyCookies(this,true)
             webChromeClient=object:WebChromeClient(){
                 override fun onProgressChanged(view:WebView,newProgress:Int){
-                    progress.progress=newProgress
-                    progress.visibility=if(newProgress==100) View.GONE else View.VISIBLE
+                    this@LoginActivity.loadingBar.progress=newProgress
+                    this@LoginActivity.loadingBar.visibility=if(newProgress==100) View.GONE else View.VISIBLE
                 }
             }
             webViewClient=object:WebViewClient(){
