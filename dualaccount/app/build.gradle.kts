@@ -9,8 +9,8 @@ android {
         applicationId = "app.polaris.dualaccount"
         minSdk = 28
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 10
+        versionName = "1.0"
     }
     signingConfigs {
         getByName("debug") {
@@ -29,6 +29,7 @@ android {
 kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":innertube"))
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
 }

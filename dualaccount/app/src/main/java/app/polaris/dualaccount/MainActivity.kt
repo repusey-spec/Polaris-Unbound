@@ -19,6 +19,9 @@ class MainActivity:Activity(){
     private val views=mutableMapOf<Slot,LinearLayout>()
     private lateinit var mixed:LinearLayout
     private var busy=false
+    private lateinit var playback:DualPlayback
+    private lateinit var nowPlaying:TextView
+    private lateinit var playPause:Button
     private fun text(s:String,size:Float=15f)=TextView(this).apply{text=s;textSize=size;setPadding(8,8,8,8)}
     private fun column()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
     private fun button(s:String,click:()->Unit)=Button(this).apply{text=s;setOnClickListener{click()}}
@@ -26,8 +29,21 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 0.6",23f))
-        root.addView(text("독립 인증 · 읽기 전용 진단 · 재생 없음"))
+        root.addView(text("Polaris Dual Account 1.0",23f))
+        root.addView(text("독립 인증 · 계정 없는 재생 테스트 · 서버 기록 전송 없음"))
+        nowPlaying=text("재생 대기",16f)
+        root.addView(nowPlaying)
+        val controls=LinearLayout(this)
+        controls.addView(button("이전"){playback.previous()},LinearLayout.LayoutParams(0,-2,1f))
+        playPause=button("재생 / 정지"){playback.toggle()}
+        controls.addView(playPause,LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(button("다음"){playback.next()},LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(button("중지"){playback.stop()},LinearLayout.LayoutParams(0,-2,1f))
+        root.addView(controls)
+        playback=DualPlayback(this,scope){message,isPlaying->
+            nowPlaying.text=message
+            playPause.text=if(isPlaying)"일시정지" else "재생"
+        }
         for(slot in Slot.entries){
             val row=LinearLayout(this)
             val t=text(slot.label+" : 미로그인")
@@ -50,7 +66,7 @@ class MainActivity:Activity(){
         run=button("두 계정 동시 조회"){refresh()}
         root.addView(run)
         root.addView(button("로그인·조회 진단 복사"){
-            val report=Slot.entries.joinToString("\n\n"){it.label+"\n"+LoginDiagnostics.read(this,it)}
+            val report=Slot.entries.joinToString("\n\n"){it.label+"\n"+LoginDiagnostics.read(this,it)}+"\n\nplayback 1.0\n"+playback.diagnostics()
             (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Polaris Login",report))
             Toast.makeText(this,"로그인·조회 진단 복사 완료",Toast.LENGTH_SHORT).show()
@@ -93,7 +109,7 @@ class MainActivity:Activity(){
             try{
                 val outcomes=supervisorScope{
                     accounts.map{(slot,account)->async(Dispatchers.IO){
-                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 0.6 "+it)}
+                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 1.0 "+it)}
                         log("begin")
                         val lib=Library(account,log)
                         try{
@@ -158,12 +174,16 @@ class MainActivity:Activity(){
         val b=result[Slot.PARAN]?.picks?.value?.first?.items.orEmpty()
         val tracks=mix(a,b)
         mixed.addView(text("혼합 "+tracks.size+"곡 (A "+a.size+" / B "+b.size+")"))
-        for(t in tracks)mixed.addView(text(t.title+" · "+t.artist))
+        for((i,t) in tracks.withIndex()){
+            val item=button(t.title+" · "+t.artist){playback.play(tracks,i)}
+            item.isAllCaps=false
+            mixed.addView(item)
+        }
     }
     private fun showTracks(title:String,page:Page<Track>){
         val items=page.items.mapIndexed{i,t->(i+1).toString()+". "+t.title+" · "+t.artist}.toTypedArray()
         AlertDialog.Builder(this).setTitle(title+" / "+pageLabel(page))
-            .setItems(items){_,_->}.setPositiveButton("닫기",null).show()
+            .setItems(items){_,which->playback.play(page.items,which)}.setPositiveButton("닫기",null).show()
     }
     private fun open(slot:Slot,pl:Playlist){
         if(busy)return
@@ -172,7 +192,7 @@ class MainActivity:Activity(){
         scope.launch{
             try{
                 val songs=withContext(Dispatchers.IO){
-                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 0.6 "+it)}.use{it.validate();it.songs(pl.id)}
+                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 1.0 "+it)}.use{it.validate();it.songs(pl.id)}
                 }
                 status.text=pl.title+" / "+pageLabel(songs)
                 showTracks(pl.title,songs)
@@ -182,5 +202,6 @@ class MainActivity:Activity(){
             finally{busy=false;run.isEnabled=true}
         }
     }
-    override fun onDestroy(){scope.cancel();super.onDestroy()}
+    override fun onStop(){if(::playback.isInitialized)playback.pauseForBackground();super.onStop()}
+    override fun onDestroy(){if(::playback.isInitialized)playback.release();scope.cancel();super.onDestroy()}
 }
