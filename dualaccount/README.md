@@ -8,3 +8,6 @@ Preserves 0.1 package, signer, encrypted per-slot data, library and recommendati
 
 ## 0.3
 Removes the HTTPS host allowlist after 0.2 diagnostics showed a blocked HTTPS redirect. Normal HTTPS navigation and bounded app-link recovery; non-HTTPS main-frame navigation remains blocked, TLS errors remain fatal. Login capture is still strictly on https://music.youtube.com, using independent slot storage and verified account identity. Diagnostics include sanitized hostnames only (never paths, query strings, tokens or cookies). No changes to library or account store.
+
+## 0.4
+Same application ID, signer, per-slot account encryption, WebView data and login code as 0.3. Independent stage outcomes and sanitized query diagnostics. Library/track list browsing uses the original authenticated InnerTube transport with expanded read-only response parser, multiple continuation tokens, and no requirement for playlistSetVideoId or thumbnail on song rows. Partial continuation failures retain fetched rows. Recommendation and account validation use the existing InterTune code. No live account test in CI.

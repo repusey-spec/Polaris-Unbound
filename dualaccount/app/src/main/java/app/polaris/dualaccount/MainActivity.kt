@@ -26,7 +26,7 @@ class MainActivity:Activity(){
         super.onCreate(state)
         root=column().apply{setPadding(16,16,16,24)}
         val scroll=ScrollView(this).apply{addView(root)}
-        root.addView(text("Polaris Dual Account 0.3",23f))
+        root.addView(text("Polaris Dual Account 0.4",23f))
         root.addView(text("독립 인증 · 읽기 전용 진단 · 재생 없음"))
         for(slot in Slot.entries){
             val row=LinearLayout(this)
@@ -39,11 +39,11 @@ class MainActivity:Activity(){
         }
         run=button("두 계정 동시 조회"){refresh()}
         root.addView(run)
-        root.addView(button("로그인 진단 복사"){
+        root.addView(button("로그인·조회 진단 복사"){
             val report=Slot.entries.joinToString("\n\n"){it.label+"\n"+LoginDiagnostics.read(this,it)}
             (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Polaris Login",report))
-            Toast.makeText(this,"로그인 진단 복사 완료",Toast.LENGTH_SHORT).show()
+            Toast.makeText(this,"로그인·조회 진단 복사 완료",Toast.LENGTH_SHORT).show()
         })
         status=text("계정 2개를 로그인하세요.")
         root.addView(status)
@@ -67,6 +67,10 @@ class MainActivity:Activity(){
         if(!busy)render()
     }
     private fun pageLabel(p:Page<*>)=p.items.size.toString()+"개"+if(p.complete)"" else " (일부/조회 상한)"
+    private fun stageLabel(s:Stage<*>?,value:String):String =
+        if(s==null)"미조회" else if(s.error!=null) (if(s.value!=null)"이전 결과 / " else "")+"오류 "+s.error else value
+    private fun <T> retain(new:Stage<T>,old:Stage<T>?):Stage<T> =
+        if(new.value==null && new.error!=null && old?.value!=null) Stage(old.value,new.error) else new
     private fun refresh(){
         if(busy)return
         val accounts=Slot.entries.mapNotNull{s->AccountStore.read(this,s)?.let{s to it}}.toMap()
@@ -79,24 +83,35 @@ class MainActivity:Activity(){
             try{
                 val outcomes=supervisorScope{
                     accounts.map{(slot,account)->async(Dispatchers.IO){
-                        val lib=Library(account)
+                        val log:(String)->Unit={LoginDiagnostics.add(this@MainActivity,slot,"query 0.4 "+it)}
+                        log("begin")
+                        val lib=Library(account,log)
                         try{
-                            val name=lib.validate()
-                            val playlists=lib.playlists()
-                            val likes=lib.songs("LM")
-                            val (picks,shelf)=lib.picks()
-                            Triple(slot,LibraryResult(name,playlists,likes,picks,shelf),null as String?)
-                        }catch(e:CancellationException){
-                            if(e is TimeoutCancellationException)Triple(slot,null,"Timeout") else throw e
-                        }catch(e:Exception){Triple(slot,null,e.javaClass.simpleName)}
-                        finally{lib.close()}
+                            val identity=stage("identity",log){lib.validate()}
+                            if(identity.value==null)Triple(slot,null,identity.error)
+                            else {
+                                val playlists=stage("playlists",log){lib.playlists()}
+                                val likes=stage("likes",log){lib.songs("LM")}
+                                val picks=stage("picks",log){lib.picks()}
+                                log("done")
+                                Triple(slot,LibraryResult(identity.value,playlists,likes,picks),null)
+                            }
+                        }finally{lib.close()}
                     }}.awaitAll()
                 }
                 val lines=mutableListOf<String>()
                 for((slot,r,error) in outcomes){
-                    if(r!=null){result[slot]=r;resultIdentity[slot]=accounts.getValue(slot).identity()
-                        lines.add(slot.label+" OK / 플리 "+pageLabel(r.playlists)+" / 좋아요 "+pageLabel(r.likes)+" / 추천 "+r.picks.items.size)}
-                    else lines.add(slot.label+" 실패: "+error+" (이전 성공 결과 유지)")
+                    if(r!=null){
+                        val old=result[slot]?.takeIf{resultIdentity[slot]==accounts.getValue(slot).identity()}
+                        val merged=r.copy(playlists=retain(r.playlists,old?.playlists),likes=retain(r.likes,old?.likes),picks=retain(r.picks,old?.picks))
+                        result[slot]=merged;resultIdentity[slot]=accounts.getValue(slot).identity()
+                        lines.add(slot.label+" / 플리 "+stageLabel(merged.playlists,merged.playlists.value?.let(::pageLabel).orEmpty())+
+                            " / 좋아요 "+stageLabel(merged.likes,merged.likes.value?.let(::pageLabel).orEmpty())+
+                            " / 추천 "+stageLabel(merged.picks,merged.picks.value?.first?.let(::pageLabel).orEmpty()))
+                    }else{
+                        result.remove(slot);resultIdentity.remove(slot)
+                        lines.add(slot.label+" 계정 확인 실패: "+error)
+                    }
                 }
                 status.text=lines.joinToString("\n")
                 render()
@@ -108,23 +123,29 @@ class MainActivity:Activity(){
             val box=views[slot]?:continue;box.removeAllViews()
             val r=result[slot]
             if(r==null){box.addView(text("조회 결과 없음"));continue}
-            val all=(listOf(Playlist("LM","좋아요 표시한 음악",pageLabel(r.likes)))+r.playlists.items.filter{it.id!="LM"}).distinctBy{it.id}
+            val likes=r.likes.value
+            val playlists=r.playlists.value
+            box.addView(text("플리 "+stageLabel(r.playlists,playlists?.let(::pageLabel).orEmpty())+
+                " / 좋아요 "+stageLabel(r.likes,likes?.let(::pageLabel).orEmpty())))
+            val all=(listOfNotNull(likes?.let{Playlist("LM","좋아요 표시한 음악",pageLabel(it))})+
+                playlists?.items.orEmpty().filter{it.id!="LM"}).distinctBy{it.id}
             for(pair in all.chunked(2)){
                 val row=LinearLayout(this)
                 for(pl in pair){
-                    val tile=button(pl.title+"\n"+pl.count){if(pl.id=="LM")showTracks(pl.title,r.likes)else open(slot,pl)}
+                    val tile=button(pl.title+"\n"+pl.count){if(pl.id=="LM"&&likes!=null)showTracks(pl.title,likes)else open(slot,pl)}
                     tile.isAllCaps=false
                     row.addView(tile,LinearLayout.LayoutParams(0, -2,1f))
                 }
                 if(pair.size==1)row.addView(text(""),LinearLayout.LayoutParams(0,-2,1f))
                 box.addView(row)
             }
-            box.addView(text("추천 선반: "+r.section+" / "+r.picks.items.size+"곡"))
-            box.addView(button(slot.label+" 추천곡 보기"){showTracks("추천곡",r.picks)})
+            val picks=r.picks.value
+            box.addView(text("추천 "+stageLabel(r.picks,picks?.let{it.second+" / "+pageLabel(it.first)}.orEmpty())))
+            if(picks!=null)box.addView(button(slot.label+" 추천곡 보기"){showTracks("추천곡",picks.first)})
         }
         mixed.removeAllViews()
-        val a=result[Slot.REPUSY]?.picks?.items.orEmpty()
-        val b=result[Slot.PARAN]?.picks?.items.orEmpty()
+        val a=result[Slot.REPUSY]?.picks?.value?.first?.items.orEmpty()
+        val b=result[Slot.PARAN]?.picks?.value?.first?.items.orEmpty()
         val tracks=mix(a,b)
         mixed.addView(text("혼합 "+tracks.size+"곡 (A "+a.size+" / B "+b.size+")"))
         for(t in tracks)mixed.addView(text(t.title+" · "+t.artist))
@@ -141,7 +162,7 @@ class MainActivity:Activity(){
         scope.launch{
             try{
                 val songs=withContext(Dispatchers.IO){
-                    Library(a).use{it.validate();it.songs(pl.id)}
+                    Library(a){LoginDiagnostics.add(this@MainActivity,slot,"query 0.4 "+it)}.use{it.validate();it.songs(pl.id)}
                 }
                 status.text=pl.title+" / "+pageLabel(songs)
                 showTracks(pl.title,songs)

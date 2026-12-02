@@ -1,7 +1,7 @@
-name: Polaris Dual Account 0.3
+name: Polaris Dual Account 0.4
 on:
   push:
-    branches: [test/dual-account-0.3]
+    branches: [test/dual-account-0.4]
     paths: ['dualaccount/**', '.github/workflows/polaris-dual-account-01.yml']
   workflow_dispatch:
 permissions:
@@ -36,16 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p delivery
-          cp "$RUNNER_TEMP/dual/dualapp/build/outputs/apk/debug/dualapp-debug.apk" delivery/Polaris_Dual_Account_0.3.apk
-          APK=delivery/Polaris_Dual_Account_0.3.apk
+          cp "$RUNNER_TEMP/dual/dualapp/build/outputs/apk/debug/dualapp-debug.apk" delivery/Polaris_Dual_Account_0.4.apk
+          APK=delivery/Polaris_Dual_Account_0.4.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | tee delivery/badging.txt
-          grep -F "package: name='app.polaris.dualaccount' versionCode='3' versionName='0.3'" delivery/badging.txt
+          grep -F "package: name='app.polaris.dualaccount' versionCode='4' versionName='0.4'" delivery/badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | tee delivery/signature.txt
           grep -Fx 'Signer #1 certificate SHA-256 digest: 477721bae3a205d4e6369e76482868978b74931a0b2c4dfe85f3b07a7b40bea8' delivery/signature.txt
           sha256sum "$APK" > delivery/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Polaris-Dual-Account-0.3-APK
+          name: Polaris-Dual-Account-0.4-APK
           path: delivery/
           if-no-files-found: error
           retention-days: 14

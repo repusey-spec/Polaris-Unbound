@@ -28,7 +28,13 @@ class PolarisDualLibrary(cookie: String, visitor: String?, account: String?) {
         useLoginForBrowse = true
     }
     fun close() = innerTube.closeDualLibrary()
+    suspend fun dualBrowse(browseId: String?, continuation: String?, playlists: Boolean): DualBrowsePage {
+        val response = innerTube.browse(client = WEB_REMIX, browseId = browseId,
+            continuation = continuation, setLogin = true).bodyAsText()
+        return DualBrowseParser.parse(response, playlists)
+    }
 '''+''.join(methods)+"\n}\n")
+shutil.copy2(src/"DualBrowseParser.kt",p/"DualBrowseParser.kt")
 inner=p/"InnerTube.kt"
 s=inner.read_text()
 at=s.rfind("}")
