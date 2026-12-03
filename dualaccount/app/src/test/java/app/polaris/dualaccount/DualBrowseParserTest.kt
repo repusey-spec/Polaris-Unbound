@@ -16,6 +16,11 @@ class DualBrowseParserTest {
         assertEquals("video_1",p.rows.single().id)
         assertEquals(listOf("next"),p.next)
     }
+    @Test fun gridAndListCoverPaths(){
+        val p=DualBrowseParser.parse("""{"contents":{"gridRenderer":{"items":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Grid"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL1"}},"thumbnailRenderer":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://lh3.googleusercontent.com/small"},{"url":"https://lh3.googleusercontent.com/large"}]}}}}},{"musicResponsiveListItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL2"}},"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"List"}]}}}],"thumbnail":{"croppedSquareThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/list"}]}}}}},{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Animated"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL3"}},"thumbnailRenderer":{"musicAnimatedThumbnailRenderer":{"backupRenderer":{"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/backup"}]}}}}}},{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"No cover"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL4"}},"menu":{"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/not-cover"}]}}}}]}}}""",true)
+        assertEquals(listOf("PL1","PL2","PL3","PL4"),p.rows.map{it.id})
+        assertEquals(listOf("https://lh3.googleusercontent.com/large","https://i.ytimg.com/list","https://i.ytimg.com/backup",null),p.rows.map{it.thumbnail})
+    }
     @Test fun unknownAndEmptyAreDifferent(){
         assertFalse(DualBrowseParser.parse("""{"contents":{}}""",false).recognized)
         assertTrue(DualBrowseParser.parse("""{"continuationContents":{"gridContinuation":{"items":[]}}}""",true).recognized)

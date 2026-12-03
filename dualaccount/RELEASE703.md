@@ -1,0 +1,4 @@
+# 7.03 field fix
+Only the two changes requested after real-car 7.02 testing: Home Settings as fifth list row (or after available history) and actual account playlist artwork. Keep recent rows, tab icons, VPN, playback, other catalog geometry, radio bass curve, likes and original signing unchanged.
+The settings row opens existing radio-only bass screen via CAL. Stable title, current level as secondary text to allow repeated template refresh. AA host chooses actual secondary text layout. No replacement of search corner.
+Read actual grid thumbnailRenderer and list thumbnail (including cropped/animated variants), use heart for LM, otherwise on cover failure fetch only the matching account's playlist first page, use header or first song art. No credentials in image URI; identity revalidated; temporary fallback not cached as real cover. Test fixtures cover both thumbnail shapes and no-thumbnail case. Real-car test still required.

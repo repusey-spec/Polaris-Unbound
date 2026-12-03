@@ -34,7 +34,19 @@ object DualBrowseParser {
             seen++
             val main=r.col(0)
             val title=main.label().ifBlank{r.at("title").label()}
-            val thumb=r.at("thumbnail","musicThumbnailRenderer","thumbnail","thumbnails").arr().lastOrNull().at("url").str()
+            // The grid uses thumbnailRenderer; the list uses thumbnail.
+            // Check only artwork fields belonging to this item, not its menu.
+            val thumb=listOf("thumbnailRenderer","thumbnail").firstNotNullOfOrNull{field->
+                val renderer=r.at(field)
+                listOf(
+                    renderer.at("musicThumbnailRenderer","thumbnail","thumbnails"),
+                    renderer.at("croppedSquareThumbnailRenderer","thumbnail","thumbnails"),
+                    renderer.at("musicAnimatedThumbnailRenderer","backupRenderer","thumbnail","thumbnails"),
+                    renderer.at("thumbnails")
+                ).firstNotNullOfOrNull{thumbnails->
+                    thumbnails.arr().asReversed().firstNotNullOfOrNull{it.at("url").str()?.takeIf{u->u.startsWith("https://")}}
+                }
+            }
             val eps=listOfNotNull(r.endpoint(),main.runEndpoint(),r.at("title").runEndpoint())
             if(playlists){
                 val browse=eps.firstNotNullOfOrNull{it.at("browseEndpoint","browseId").str()}

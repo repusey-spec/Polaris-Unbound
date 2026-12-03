@@ -137,7 +137,11 @@ object DualCarCatalog {
         if(parts.size==3&&parts[1]=="mood")return moodChildren(ctx,parts[2])
         if(parts.size==3&&parts[1]=="public")return publicChildren(ctx,parts[2])
         val s=slot(parts.getOrNull(1).orEmpty())?:return emptyList()
-        if(parts.size==2)return playlistList(ctx,s).map{folder(ctx,parent+"/"+it.id,it.title,it.count,it.thumbnail)}
+        if(parts.size==2)return playlistList(ctx,s).map{p->
+            val item=folder(ctx,parent+"/"+p.id,p.title,p.count,p.thumbnail)
+            item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon()
+                .setArtworkUri(DualArt702.playlistUri(ctx,s,p)).build()).build()
+        }
         if(parts.size==3&&parts[2].matches(Regex("[A-Za-z0-9_-]{1,200}"))){
             if(playlistList(ctx,s).none{it.id==parts[2]})return emptyList()
             val badge=if(!displaySource(ctx))null else if(s==Slot.REPUSY)"R" else "P"

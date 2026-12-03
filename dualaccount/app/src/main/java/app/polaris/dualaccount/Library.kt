@@ -74,6 +74,12 @@ class Library(private val account:Account,private val log:(String)->Unit={}):Aut
     }
     suspend fun playlists():Page<Playlist> =
         browse("FEmusic_liked_playlists",true,"playlists"){Playlist(it.id,it.title,it.detail,it.thumbnail)}
+    suspend fun coverCandidates703(id:String):List<String> {
+        val first=client.playlist(id.removePrefix("VL")).getOrThrow()
+        val song=first.songs.firstOrNull()
+        return listOfNotNull(first.playlist.thumbnail,song?.thumbnail,
+            song?.id?.takeIf{it.matches(Regex("[A-Za-z0-9_-]{11}"))}?.let{"https://i.ytimg.com/vi/"+it+"/hqdefault.jpg"}).distinct()
+    }
     suspend fun songs(id:String,onPage:suspend (Page<Track>)->Unit={}):Page<Track> {
         if(id=="LM")return browse("VLLM",false,"likes"){Track(it.id,it.title,it.detail,it.thumbnail)}.also{onPage(it)}
         val first=withTimeout(12000){client.playlist(id.removePrefix("VL")).getOrThrow()}
