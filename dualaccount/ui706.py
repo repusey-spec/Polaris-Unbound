@@ -151,14 +151,20 @@ p.write_text(s)
 p=host/"playback/AutoCar.kt"
 s=p.read_text()
 s=one(s,'private fun Screen.corner(session: AutoCarSession): List<Action> = buildList {','private fun Screen.corner(session: AutoCarSession, home:Boolean=false): List<Action> = buildList {')
-s=one(s,'.setIcon(carContext.icon(R.drawable.auto_search))','.setIcon(carContext.icon(if(home)R.drawable.auto_settings else R.drawable.auto_search))')
-s=one(s,'.setOnClickListener { screenManager.push(AutoSearchScreen(carContext, session)) }','''            .setOnClickListener {
-                if(home){
-                    com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA706 Settings CAL gear")
-                    screenManager.push(RadioSettings702Screen(carContext))
-                }else screenManager.push(AutoSearchScreen(carContext, session))
-            }''')
-s=one(s,'    corner(session).forEach(out::addAction)','    corner(session,list?.mediaId==Polaris613Nav.HOME).forEach(out::addAction)')
+# Keep the original search icon and the playback shortcut. Request a separate
+# gear after them, and report builder rejection rather than removing a button.
+s=one(s,'    corner(session).forEach(out::addAction)', '''    corner(session,list?.mediaId==Polaris613Nav.HOME).forEach(out::addAction)
+    if(list?.mediaId==Polaris613Nav.HOME){
+        val gear=Action.Builder().setIcon(carContext.icon(R.drawable.auto_settings))
+            .setBackgroundColor(CarColor.PRIMARY)
+            .setOnClickListener {
+                com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA707 Settings CAL gear clicked")
+                screenManager.push(RadioSettings702Screen(carContext))
+            }.build()
+        val added=runCatching { out.addAction(gear) }
+        com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA707 Home gear requested api="+carContext.carAppApiLevel+
+            " accepted="+added.isSuccess+" error="+added.exceptionOrNull()?.javaClass?.simpleName)
+    }''')
 # Both CAL entry points call exactly the same existing Settings screen.
 # Log template path so a legacy host can be distinguished in the report.
 s=one(s,'        Log.i(TAG, "the car speaks version "+','        Log.i(TAG, "the car speaks version "+') if '        Log.i(TAG, "the car speaks version "+' in s else s
