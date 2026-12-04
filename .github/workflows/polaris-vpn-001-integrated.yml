@@ -1,14 +1,15 @@
-name: Polaris 7.12 - dual account production integration
+name: Polaris 7.13 - dual account production integration
 on:
   push:
-    branches: [release/polaris-7.12]
+    branches: [release/polaris-7.13]
     paths: [".github/workflows/polaris-vpn-001-integrated.yml", "polarisvpn/**", "dualaccount/**"]
   workflow_dispatch:
 permissions:
   contents: read
   statuses: write
+  actions: read
 concurrency:
-  group: polaris-712-production
+  group: polaris-713-production
   cancel-in-progress: true
 jobs:
   integrated-apk:
@@ -27,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.12 building" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.13 building" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -39,54 +40,25 @@ jobs:
           cache-read-only: false
       - name: Install native build toolchains
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' 'ndk;29.0.13113456' 'cmake;3.31.6'
-      - name: Build WireGuard-only secure core and trim unused VPN libraries
+      - name: Restore verified unchanged VPN core from 7.12
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
-          git clone --recurse-submodules https://github.com/Windscribe/Android-App.git "$RUNNER_TEMP/windscribe"
-          cd "$RUNNER_TEMP/windscribe"
-          git checkout 5a37e6afafded0279d67714eec878f9524ae90dc
-          git submodule update --init --recursive
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('windscribe-core/build.gradle.kts')
-          s=p.read_text()
-          old='objects.named(ProductFlavorAttr::class.java, "whitelabel")'
-          assert s.count(old)==1
-          p.write_text(s.replace(old, 'objects.named(ProductFlavorAttr::class.java, "fdroid")'))
-          p=Path('base/src/main/java/com/windscribe/vpn/Windscribe.kt')
-          s=p.read_text()
-          assert s.count('lateinit var dataStore: DataStore<Preferences>')==1
-          p.write_text(s.replace('lateinit var dataStore: DataStore<Preferences>','lateinit var windscribePrefsStore: DataStore<Preferences>'))
-          PY
-          python3 "$GITHUB_WORKSPACE/polarisvpn/limit_wireguard.py" "$RUNNER_TEMP/windscribe"
-          python3 "$GITHUB_WORKSPACE/polarisvpn/release617.py" core "$RUNNER_TEMP/windscribe"
-          python3 -m py_compile "$GITHUB_WORKSPACE/dualaccount/ui711.py"
-          python3 "$GITHUB_WORKSPACE/dualaccount/ui711.py" core "$RUNNER_TEMP/windscribe"
-          python3 -m py_compile "$GITHUB_WORKSPACE/polarisvpn/release617.py" "$GITHUB_WORKSPACE/polarisvpn/apply_core_host.py"
-          chmod +x gradlew
-          if ./gradlew :windscribe-core:bundle --stacktrace --max-workers=2 2>&1 | tee "$RUNNER_TEMP/windscribe-build.log"; then
-            echo "WireGuard core build succeeded"
-          elif grep -qiE 'status code 429|Too Many Requests' "$RUNNER_TEMP/windscribe-build.log"; then
-            echo "Maven rate limit detected; retrying once after a cooldown"
-            sleep 90
-            ./gradlew :windscribe-core:bundle --stacktrace --max-workers=2
-          else
-            exit 1
-          fi
-          test -s windscribe-core/build/outputs/aar/windscribe-core.aar
-          test -s windscribe-core/build/outputs/aar/windscribe-core-dependencies.gradle
-          python3 "$GITHUB_WORKSPACE/polarisvpn/release617.py" prune "$RUNNER_TEMP/windscribe"
-      - name: Preserve unchanged VPN core for subsequent UI-only builds
-        uses: actions/upload-artifact@v4
-        with:
-          name: VPN-core-711-Universal
-          path: |
-            ${{ runner.temp }}/windscribe/windscribe-core/build/outputs/aar/windscribe-core.aar
-            ${{ runner.temp }}/windscribe/windscribe-core/build/outputs/aar/windscribe-core-dependencies.gradle
-          if-no-files-found: error
-          retention-days: 30
-          compression-level: 0
-
+          set -euo pipefail
+          dest="$RUNNER_TEMP/windscribe/windscribe-core/build/outputs/aar"
+          mkdir -p "$dest"
+          archive="$RUNNER_TEMP/vpn-core-711.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15837075512/zip" \
+            -o "$archive"
+          echo "e8ad0893d1c6e53e15e7e4eb340b102092b0cd9e9816bca04db43e92a30cea70  $archive" | sha256sum -c -
+          unzip -j "$archive" windscribe-core.aar windscribe-core-dependencies.gradle -d "$dest"
+          test -s "$dest/windscribe-core.aar"
+          test -s "$dest/windscribe-core-dependencies.gradle"
+          unzip -tq "$dest/windscribe-core.aar"
+          echo "PASS: exact 7.12 VPN core restored; no native VPN rebuild"
       - name: Pin InterTune engine
         run: |
           git clone --depth 1 --branch v0.12.10 --recurse-submodules https://github.com/ItzSkyeYT/InterTune.git "$RUNNER_TEMP/intertune"
@@ -175,6 +147,8 @@ jobs:
           python3 dualaccount/ui711.py host "$RUNNER_TEMP/intertune"
           python3 -m py_compile dualaccount/ui712.py
           python3 dualaccount/ui712.py "$RUNNER_TEMP/intertune"
+          python3 -m py_compile dualaccount/ui713.py
+          python3 dualaccount/ui713.py "$RUNNER_TEMP/intertune"
       - name: Verify FM voice and liked snapshot unit tests
         working-directory: ${{ runner.temp }}/intertune
         run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.polaris.PolarisRadioRank701Test" --tests "com.dd3boh.outertune.polaris.RadioBass702Test" --tests "com.dd3boh.outertune.playback.CarPlaybackMode704Test" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.BassChoice710Test" --stacktrace --max-workers=2
@@ -185,12 +159,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p delivery
-          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.12_${{ matrix.arch }}.apk
-          APK=delivery/Polaris_7.12_${{ matrix.arch }}.apk
+          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.13_${{ matrix.arch }}.apk
+          APK=delivery/Polaris_7.13_${{ matrix.arch }}.apk
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" | tee delivery/badging.txt
-          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100712' versionName='7.12'" delivery/badging.txt
-          grep -Fx "application-label:'Polaris 7.12'" delivery/badging.txt
+          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100713' versionName='7.13'" delivery/badging.txt
+          grep -Fx "application-label:'Polaris 7.13'" delivery/badging.txt
           grep -E "^native-code: .*arm64-v8a.*armeabi-v7a|^native-code: .*armeabi-v7a.*arm64-v8a" delivery/badging.txt
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > delivery/manifest.txt
           grep -F 'com.dd3boh.outertune.playback.MusicService' delivery/manifest.txt
@@ -207,7 +181,7 @@ jobs:
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
-          with zipfile.ZipFile('delivery/Polaris_7.12_${{ matrix.arch }}.apk') as z:
+          with zipfile.ZipFile('delivery/Polaris_7.13_${{ matrix.arch }}.apk') as z:
               libs=[n for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')]
               assert {n.split('/')[1] for n in libs} == {'arm64-v8a','armeabi-v7a'}
               from collections import defaultdict
@@ -220,7 +194,7 @@ jobs:
                       f.write(f'{value/1000000:.3f} MB {key}\n')
               print(Path('delivery/size-breakdown.txt').read_text())
               print(libs)
-              print("APK size MB:", Path('delivery/Polaris_7.12_${{ matrix.arch }}.apk').stat().st_size / 1000000)
+              print("APK size MB:", Path('delivery/Polaris_7.13_${{ matrix.arch }}.apk').stat().st_size / 1000000)
               for entry in z.infolist():
                   if entry.filename.startswith('lib/') and entry.filename.endswith('.so'):
                       assert entry.compress_type != zipfile.ZIP_STORED, 'Uncompressed native library: '+entry.filename
@@ -231,10 +205,45 @@ jobs:
           sha256sum "$APK" > delivery/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Polaris-7.12-${{ matrix.arch }}-APK
+          name: Polaris-7.13-${{ matrix.arch }}-APK
           path: delivery/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Save integrated source baseline without signing files
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP/intertune" --exclude-vcs --exclude='*/.git' \
+            --exclude='./.gradle' --exclude='*/.gradle' --exclude='*/build' \
+            --exclude='./.kotlin' --exclude='*/.cxx' --exclude='*/.idea' \
+            --exclude='*.jks' --exclude='*.keystore' --exclude='*.p12' \
+            --exclude='keystore.properties' --exclude='local.properties' \
+            --exclude='*.apk' -czf "$RUNNER_TEMP/Polaris-7.13-integrated-source.tar.gz" .
+          tar -tzf "$RUNNER_TEMP/Polaris-7.13-integrated-source.tar.gz" > "$RUNNER_TEMP/source-manifest.txt"
+          if grep -E '(^|/)(polaris\.jks|keystore\.properties|local\.properties)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ job.status }}
+        run: |
+          state=failure
+          if [ "$BUILD_RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.13 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+ "$RUNNER_TEMP/source-manifest.txt"; then
+            rm -f "$RUNNER_TEMP/Polaris-7.13-integrated-source.tar.gz"
+            exit 1
+          fi
+      - name: Retain integrated source for next UI build
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Polaris-7.13-integrated-source
+          path: ${{ runner.temp }}/Polaris-7.13-integrated-source.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
 
       - name: Publish final build status
         if: always()
@@ -245,4 +254,4 @@ jobs:
         run: |
           state=failure
           if [ "$BUILD_RESULT" = success ]; then state=success; fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.12 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.13 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
