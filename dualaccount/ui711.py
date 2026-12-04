@@ -19,7 +19,7 @@ if mode=="core":
         // Do not declare success at service attachment. Connected is published
         // after the core's handshake and connectivity test.
         private suspend fun restoreAfterUpdate711(): Result {
-            fun wants():Boolean {
+            suspend fun wants():Boolean {
                 val input=policyInputs.current()
                 return ConnectionPolicy.shouldConnectOnStart(input,ConnectionPolicy.StartReason.AppUpdate) &&
                     !applicationContext.getSharedPreferences("polaris_vpn_631",0).getBoolean("proxy_only",false) &&
@@ -64,7 +64,7 @@ if mode=="core":
             }else note("restore observes existing attempt")
             val connected=kotlinx.coroutines.withTimeoutOrNull(105_000L){
                 while(wants()&&!vpnConnectionStateManager.isVPNConnected())
-                    kotlinx.coroutines.delay(500L)
+                    kotlinx.coroutines.delay(1000L)
                 vpnConnectionStateManager.isVPNConnected()
             }==true
             if(connected){note("restore verified core connected");return Result.success()}
