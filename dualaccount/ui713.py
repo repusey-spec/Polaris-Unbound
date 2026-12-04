@@ -75,6 +75,43 @@ s=s[:a]+'''            val fmLayout707=(if(carActive704 && stream707!=null)listO
                     .build()
             )else emptyList()
 '''+s[b:]
+# Embed the Korean labels in the drawable, so they survive hosts which hide
+# CommandButton displayName. Preserve the actual index radio and note shapes
+# by wrapping their original vector paths in scaled groups, not redrawing them.
+import copy
+import xml.etree.ElementTree as ET
+ns="{http://schemas.android.com/apk/res/android}"
+ET.register_namespace("android",ns[1:-1])
+# Small, geometric Hangul glyphs. All are six-unit line glyphs, monochrome.
+glyph={
+    "스":"M0.7,3 L3,0.7 L5.3,3 M0.5,5.4 H5.5",
+    "트":"M0.9,0.6 H5.1 M0.9,0.6 V3.4 H5.1 M0.9,2 H4.6 M0.5,5.5 H5.5",
+    "리":"M0.5,0.7 H3 V2.8 H0.5 V5.3 H3.3 M5.2,0.5 V5.5",
+    "밍":"M0.6,0.6 H3.3 V3 H0.6 Z M5.2,0.5 V3.2 M1.5,4.7 A1.5,1.1 0,1,1 4.5,4.7 A1.5,1.1 0,1,1 1.5,4.7",
+    "라":"M0.5,0.7 H2.9 V2.7 H0.5 V5.3 H3.1 M4.5,0.5 V5.5 M4.5,2.8 H5.8",
+    "디":"M3.3,0.7 H0.6 V5.2 H3.3 M5.2,0.5 V5.5",
+    "오":"M1.2,2 A1.8,1.5 0,1,1 4.8,2 A1.8,1.5 0,1,1 1.2,2 M3,3.8 V5.5 M0.5,5.5 H5.5",
+}
+def labelled(source,target,label,scale,tx,ty):
+    src=ET.parse(draw/(source+".xml")).getroot()
+    v=ET.Element("vector",{ns+"width":"24dp",ns+"height":"24dp",ns+"viewportWidth":"24",ns+"viewportHeight":"24"})
+    group=ET.SubElement(v,"group",{ns+"scaleX":str(scale),ns+"scaleY":str(scale),ns+"translateX":str(tx),ns+"translateY":str(ty)})
+    for child in src:
+        group.append(copy.deepcopy(child))
+    # 4 letters across ~22dp; 3 letters use a slightly larger label.
+    size=0.91 if len(label)==4 else 1.0
+    x=(24-6*size*len(label))/2
+    for i,c in enumerate(label):
+        g=ET.SubElement(v,"group",{ns+"translateX":str(round(x+i*6*size,3)),ns+"translateY":"17.05",ns+"scaleX":str(size),ns+"scaleY":str(size)})
+        ET.SubElement(g,"path",{ns+"fillColor":"#00000000",ns+"strokeColor":"#FFFFFFFF",ns+"strokeWidth":"0.76",ns+"strokeLineCap":"round",ns+"strokeLineJoin":"round",ns+"pathData":glyph[c]})
+    ET.ElementTree(v).write(draw/(target+".xml"),encoding="utf-8",xml_declaration=True)
+labelled("polaris614_nav_radio","polaris713_radio_label","라디오",0.75,3.0,-1.0)
+labelled("music_note","polaris713_stream_label","스트리밍",0.0194,2.688,-1.328)
+s=one(s,'setCustomIconResId(R.drawable.polaris614_nav_radio)','setCustomIconResId(R.drawable.polaris713_radio_label)')
+s=one(s,'''CommandButton.Builder().setCustomIconResId(R.drawable.music_note)
+                    .setDisplayName("Streaming")''','''CommandButton.Builder().setCustomIconResId(R.drawable.polaris713_stream_label)
+                    .setDisplayName("스트리밍")''')
+s=one(s,'.setDisplayName("FM Radio")','.setDisplayName("라디오")')
 p.write_text(s)
 g=root/"app/build.gradle.kts"
 edit(g,"versionCode = 100712","versionCode = 100713")
