@@ -221,17 +221,7 @@ jobs:
             --exclude='keystore.properties' --exclude='local.properties' \
             --exclude='*.apk' -czf "$RUNNER_TEMP/Polaris-7.13-integrated-source.tar.gz" .
           tar -tzf "$RUNNER_TEMP/Polaris-7.13-integrated-source.tar.gz" > "$RUNNER_TEMP/source-manifest.txt"
-          if grep -E '(^|/)(polaris\.jks|keystore\.properties|local\.properties)
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_RESULT: ${{ job.status }}
-        run: |
-          state=failure
-          if [ "$BUILD_RESULT" = success ]; then state=success; fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.13 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
- "$RUNNER_TEMP/source-manifest.txt"; then
+          if grep -E '(^|/)(polaris\.jks|keystore\.properties|local\.properties)$' "$RUNNER_TEMP/source-manifest.txt"; then
             rm -f "$RUNNER_TEMP/Polaris-7.13-integrated-source.tar.gz"
             exit 1
           fi
