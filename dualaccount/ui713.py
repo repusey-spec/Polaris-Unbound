@@ -52,11 +52,12 @@ for level in range(4):
 assert 'drawableUri(R.drawable.polaris614_nav_radio)' in (host/"playback/MediaLibrarySessionCallback.kt").read_text()
 p=host/"playback/MusicService.kt"
 s=p.read_text()
-s=one(s,'''CommandButton.Builder(CommandButton.ICON_RADIO)
-                         .setDisplayName("FM Radio")''','''CommandButton.Builder()
-                         .setCustomIconResId(R.drawable.polaris614_nav_radio)
-                         .setDisplayName("FM Radio")''') if '''CommandButton.Builder(CommandButton.ICON_RADIO)
-                         .setDisplayName("FM Radio")''' in s else one(s,'CommandButton.Builder(CommandButton.ICON_RADIO)','CommandButton.Builder().setCustomIconResId(R.drawable.polaris614_nav_radio)')
+# Scope the replacement to Polaris's FM-switch command. The upstream player
+# has a separate ICON_RADIO button, which must not be touched.
+import re
+fm_pattern=r'CommandButton\.Builder\(CommandButton\.ICON_RADIO\)(\s*)\.setDisplayName\("FM Radio"\)(\s*\.setSessionCommand\(androidx\.media3\.session\.SessionCommand\(AaRoutes705\.FM,android\.os\.Bundle\.EMPTY\)\))'
+s,n=re.subn(fm_pattern,lambda m:'CommandButton.Builder()'+m.group(1)+'.setCustomIconResId(R.drawable.polaris713_radio_label)'+m.group(1)+'.setDisplayName("라디오")'+m.group(2),s)
+assert n==1,("Polaris FM switch action",n)
 for i in range(4):
     s=one(s,f"R.drawable.polaris712_bass_{i}",f"R.drawable.polaris713_bass_{i}")
 # Restore the photo's control order: streaming note first, BASS last.
@@ -107,11 +108,11 @@ def labelled(source,target,label,scale,tx,ty):
     ET.ElementTree(v).write(draw/(target+".xml"),encoding="utf-8",xml_declaration=True)
 labelled("polaris614_nav_radio","polaris713_radio_label","라디오",0.75,3.0,-1.0)
 labelled("music_note","polaris713_stream_label","스트리밍",0.0194,2.688,-1.328)
-s=one(s,'setCustomIconResId(R.drawable.polaris614_nav_radio)','setCustomIconResId(R.drawable.polaris713_radio_label)')
 s=one(s,'''CommandButton.Builder().setCustomIconResId(R.drawable.music_note)
                     .setDisplayName("Streaming")''','''CommandButton.Builder().setCustomIconResId(R.drawable.polaris713_stream_label)
                     .setDisplayName("스트리밍")''')
-s=one(s,'.setDisplayName("FM Radio")','.setDisplayName("라디오")')
+assert s.count("setCustomIconResId(R.drawable.polaris713_radio_label)")==1
+assert s.count("setCustomIconResId(R.drawable.polaris713_stream_label)")==1
 p.write_text(s)
 g=root/"app/build.gradle.kts"
 edit(g,"versionCode = 100712","versionCode = 100713")
