@@ -132,7 +132,6 @@ p.write_text(s)
 
 p=host/"playback/MediaLibrarySessionCallback.kt"
 s=p.read_text()
-s=one(s,'            withSettings(params)','''            if(AaRoutes705.carPackage(browser.packageName)) withSettings(params) else params''')
 # Actual onGetLibraryRoot logging, including the host/controller identity.
 s=one(s,'    ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(\n        LibraryResult.ofItem(\n            MediaItem.Builder()\n                .setMediaId(MusicService.ROOT)','''    ): ListenableFuture<LibraryResult<MediaItem>> {
         PolarisErrorReport.record("AA709 root source="+browser.packageName+" car="+AaRoutes705.carPackage(browser.packageName))
@@ -140,9 +139,9 @@ s=one(s,'    ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFu
         LibraryResult.ofItem(
             MediaItem.Builder()
                 .setMediaId(MusicService.ROOT)''')
-s=one(s,'''            if(AaRoutes705.carPackage(browser.packageName)) withSettings(params) else params
+s=one(s,'''            withSettings(params)
         )
-    )''','''            if(AaRoutes705.carPackage(browser.packageName)) withSettings(params) else params
+    )''','''            withSettings(params)
         )
         )
     }''')
@@ -191,7 +190,7 @@ s=one(s,'    override fun onCustomCommand(\n','''    private val landingLock709=
     override fun onCustomCommand(
 ''')
 s=one(s,'                Polaris613Nav.STREAM -> CarSearch.page(polaris613StreamingMenu(), page, pageSize)','''                Polaris613Nav.STREAM -> {
-                    if(AaRoutes705.carPackage(browser.packageName))scheduleLanding709(session,"stream opened")
+                    scheduleLanding709(session,"stream opened")
                     CarSearch.page(polaris613StreamingMenu(),page,pageSize)
                 }''')
 p.write_text(s)
@@ -209,7 +208,7 @@ s=one(s,'''        scope.launch {
         }
         scope.launch {
             com.dd3boh.outertune.polaris.PolarisRouteIpProbe.healthy.collect { ready ->
-                if(ready && carActive704 && ::mediaSession.isInitialized)
+                if(ready && ::mediaSession.isInitialized)
                     mediaLibrarySessionCallback.scheduleLanding709(mediaSession,"VPN verified",true)
             }
         }''')
