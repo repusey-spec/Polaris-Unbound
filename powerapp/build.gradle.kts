@@ -7,8 +7,8 @@ android {
     defaultConfig {
         applicationId = "com.note3.powermanager"
         minSdk = 23
-        targetSdk = 35
-        versionCode = 100
-        versionName = "1.0"
+        targetSdk = 30
+        versionCode = 101
+        versionName = "1.1"
     }
 }

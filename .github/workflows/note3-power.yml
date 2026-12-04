@@ -1,56 +1,40 @@
 name: Note3 Power APK
-
 on:
   push:
-    branches: [ main ]
+    branches: [ note3-power-v1.1 ]
     paths:
       - 'powerapp/**'
-      - 'settings.gradle.kts'
       - '.github/workflows/note3-power.yml'
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
+      - name: Check daemon syntax
+        run: sh -n powerapp/src/main/assets/note3-power-v11.sh
       - run: gradle :powerapp:assembleDebug
-
-      - name: Verify APK exists
+      - name: Verify APK package, signature, and 32-bit compatibility
         run: |
-          ls -lh powerapp/build/outputs/apk/debug/
-          test -n "$(find powerapp/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
-
+          mkdir -p dist
+          cp powerapp/build/outputs/apk/debug/powerapp-debug.apk dist/Note3-Power-v1.1-test.apk
+          BT="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$ANDROID_HOME/build-tools/$BT/aapt" dump badging dist/*.apk
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs dist/*.apk
+          unzip -l dist/*.apk | grep 'assets/note3-power-v11.sh'
+          if unzip -l dist/*.apk | grep -E ' lib/[^/]+/.*\.so$'; then exit 1; fi
+          sha256sum dist/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Note3-Power-debug
-          path: powerapp/build/outputs/apk/debug/*.apk
+          name: Note3-Power-v1.1-test
+          path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
-
-      - name: Export Android signing tools
-        run: |
-          BT="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          mkdir -p exported-tools/lib
-          cp "$ANDROID_HOME/build-tools/$BT/apksigner" exported-tools/
-          cp "$ANDROID_HOME/build-tools/$BT/lib/apksigner.jar" exported-tools/lib/
-          cp "$ANDROID_HOME/build-tools/$BT/zipalign" exported-tools/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Android-signing-tools
-          path: exported-tools/
-          if-no-files-found: error
-          retention-days: 1

@@ -2,6 +2,13 @@ package com.note3.powermanager;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.TimePickerDialog;
+import android.widget.CheckBox;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.Locale;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -20,11 +27,19 @@ public class MainActivity extends Activity {
 
     private static final String KEY_AP = "note3_power_ap_limit";
     private static final String KEY_SAVER = "note3_power_saver_limit";
-    private static final String KEY_CHARGE = "note3_power_charge_limit";
+    
 
     private SeekBar apBar;
     private SeekBar saverBar;
     private SeekBar chargeBar;
+    private SeekBar startBar;
+    private TextView startValue;
+    private CheckBox dailyReboot;
+    private Button rebootTime;
+    private int hour = 4, minute = 0;
+    private boolean saving;
+    private static final String KEY_RANGE = "note3_power_v11_charge_range";
+    private static final String KEY_REBOOT = "note3_power_v11_reboot";
 
     private TextView apValue;
     private TextView saverValue;
@@ -80,17 +95,37 @@ public class MainActivity extends Activity {
         saverBar = saver.bar;
         saverValue = saver.value;
 
+        Control start = addControl(root, "충전 시작", "SOC가 이 값 이하이면 케이블을 다시 꽂지 않아도 충전을 재개합니다.", 1, 99);
+        startBar = start.bar;
+        startValue = start.value;
         Control charge = addControl(
                 root,
-                "충전 상한",
-                "SOC가 이 값 이상이면 충전을 끊고, 2% 낮아지면 다시 충전합니다.",
+                "충전 중지",
+                "SOC가 이 값 이상이면 충전을 중지합니다. 시작 기준까지 충전하지 않습니다.",
                 CHARGE_MIN,
                 100);
         chargeBar = charge.bar;
         chargeValue = charge.value;
 
+        LinearLayout rebootCard = new LinearLayout(this);
+        rebootCard.setOrientation(LinearLayout.VERTICAL);
+        rebootCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        rebootCard.setBackground(bg(Color.WHITE, 14));
+        LinearLayout.LayoutParams rebootParams = new LinearLayout.LayoutParams(-1, -2);
+        rebootParams.bottomMargin = dp(14);
+        root.addView(rebootCard, rebootParams);
+        dailyReboot = new CheckBox(this);
+        dailyReboot.setText("매일 자동 재부팅");
+        rebootCard.addView(dailyReboot);
+        rebootTime = new Button(this);
+        rebootTime.setAllCaps(false);
+        rebootCard.addView(rebootTime);
+        rebootTime.setOnClickListener(v -> new TimePickerDialog(this, (picker, h, m) -> {
+            hour = h; minute = m; refreshTime();
+        }, hour, minute, true).show());
+        dailyReboot.setOnCheckedChangeListener((b, checked) -> rebootTime.setEnabled(checked));
         Button save = new Button(this);
-        save.setText("설정 적용");
+        save.setText("설정 적용 / 데몬 설치");
         save.setTextSize(17);
         save.setAllCaps(false);
         save.setTextColor(Color.WHITE);
@@ -113,7 +148,7 @@ public class MainActivity extends Activity {
             updateStatus("현재 Global Settings 값을 다시 읽었습니다.");
         });
 
-        TextView note = text("daemon은 약 10초 간격으로 값을 읽어 자동 반영합니다.", 13, false, Color.rgb(100, 106, 114));
+        TextView note = text("루트 데몬은 약 10초 간격으로 동작하며 재부팅 후 자동 시작합니다.", 13, false, Color.rgb(100, 106, 114));
         note.setGravity(Gravity.CENTER);
         note.setPadding(0, dp(12), 0, 0);
         root.addView(note);
@@ -126,7 +161,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (apBar != null) {
+        if (apBar != null && !saving) {
             loadValues();
             updateStatus(null);
         }
@@ -200,42 +235,96 @@ public class MainActivity extends Activity {
     private void loadValues() {
         int ap = clamp(Settings.Global.getInt(getContentResolver(), KEY_AP, 50), AP_MIN, 100);
         int saver = clamp(Settings.Global.getInt(getContentResolver(), KEY_SAVER, 40), SAVER_MIN, 100);
-        int charge = clamp(Settings.Global.getInt(getContentResolver(), KEY_CHARGE, 90), CHARGE_MIN, 100);
+        int charge = clamp(95, CHARGE_MIN, 100);
 
         setBar(apBar, apValue, ap, AP_MIN);
         setBar(saverBar, saverValue, saver, SAVER_MIN);
+        int start = Math.min(70, charge - 1);
+        String range = Settings.Global.getString(getContentResolver(), KEY_RANGE);
+        if (range != null && range.matches("[0-9]{1,2}:[0-9]{1,3}")) {
+            String[] parts = range.split(":");
+            int lo = Integer.parseInt(parts[0]), hi = Integer.parseInt(parts[1]);
+            if (lo >= 1 && lo < hi && hi >= CHARGE_MIN && hi <= 100) { start = lo; charge = hi; }
+        }
+        setBar(startBar, startValue, start, 1);
         setBar(chargeBar, chargeValue, charge, CHARGE_MIN);
+        String reboot = Settings.Global.getString(getContentResolver(), KEY_REBOOT);
+        if (reboot == null || "null".equals(reboot)) reboot = "0400";
+        boolean enabled = reboot != null && reboot.matches("([01][0-9]|2[0-3])[0-5][0-9]");
+        if (enabled) { hour = Integer.parseInt(reboot.substring(0, 2)); minute = Integer.parseInt(reboot.substring(2)); }
+        dailyReboot.setChecked(enabled);
+        refreshTime();
+        rebootTime.setEnabled(enabled);
+    }
+
+    private void refreshTime() {
+        rebootTime.setText(String.format(Locale.US, "%02d:%02d", hour, minute));
+    }
+
+    private static String quote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
     }
 
     private void saveValues() {
-        if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
-            updateStatus("WRITE_SECURE_SETTINGS 권한이 필요합니다.");
-            Toast.makeText(this, "권한이 필요합니다.", Toast.LENGTH_LONG).show();
+        if (saving) return;
+        final int ap = apBar.getProgress() + AP_MIN;
+        final int saver = saverBar.getProgress() + SAVER_MIN;
+        final int low = startBar.getProgress() + 1;
+        final int high = chargeBar.getProgress() + CHARGE_MIN;
+        final String schedule = dailyReboot.isChecked() ? String.format(Locale.US, "%02d%02d", hour, minute) : "off";
+        if (low >= high) {
+            Toast.makeText(this, "충전 시작은 중지보다 낮아야 합니다.", Toast.LENGTH_LONG).show();
             return;
         }
-
-        int ap = apBar.getProgress() + AP_MIN;
-        int saver = saverBar.getProgress() + SAVER_MIN;
-        int charge = chargeBar.getProgress() + CHARGE_MIN;
-
-        try {
-            boolean ok1 = Settings.Global.putInt(getContentResolver(), KEY_AP, ap);
-            boolean ok2 = Settings.Global.putInt(getContentResolver(), KEY_SAVER, saver);
-            boolean ok3 = Settings.Global.putInt(getContentResolver(), KEY_CHARGE, charge);
-
-            int readAp = Settings.Global.getInt(getContentResolver(), KEY_AP, -1);
-            int readSaver = Settings.Global.getInt(getContentResolver(), KEY_SAVER, -1);
-            int readCharge = Settings.Global.getInt(getContentResolver(), KEY_CHARGE, -1);
-
-            if (ok1 && ok2 && ok3 && readAp == ap && readSaver == saver && readCharge == charge) {
-                updateStatus("저장 확인 완료: AP " + readAp + "% / 절전 " + readSaver + "% / 충전 " + readCharge + "%");
-                Toast.makeText(this, "설정 저장 완료", Toast.LENGTH_SHORT).show();
-            } else {
-                updateStatus("저장 검증 실패: 실제값 " + readAp + " / " + readSaver + " / " + readCharge);
+        saving = true;
+        updateStatus("Magisk 루트 권한 확인 및 제어 데몬 설치 중...");
+        new Thread(() -> {
+            String message;
+            try {
+                File f = new File(getCacheDir(), "note3-power-v11.sh");
+                try (InputStream in = getAssets().open("note3-power-v11.sh"); FileOutputStream out = new FileOutputStream(f)) {
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                }
+                String target = "/data/adb/service.d/99-note3-power-v11.sh";
+                String command = "set -e; test \"$(id -u)\" = 0; test -d /data/adb; " +
+                    "test -w /sys/class/power_supply/battery/batt_slate_mode; " +
+                    "test -f /sys/class/power_supply/battery/capacity; " +
+                    "test -f /sys/class/power_supply/sec-charger/online; " +
+                    "mkdir -p /data/adb/service.d /data/adb/note3-power-v11; " +
+                    "cp " + quote(f.getAbsolutePath()) + " " + target + ".tmp; chmod 700 " + target + ".tmp; " +
+                    "/system/bin/sh -n " + target + ".tmp; " +
+                    "mv " + target + ".tmp " + target + "; " +
+                    "settings put global " + KEY_AP + " " + ap + "; " +
+                    "settings put global " + KEY_SAVER + " " + saver + "; " +
+                    "settings put global " + KEY_RANGE + " " + low + ":" + high + "; " +
+                    "settings put global " + KEY_REBOOT + " " + schedule + "; " +
+                    "pm grant com.note3.powermanager android.permission.WRITE_SECURE_SETTINGS || true; " +
+                    "nohup /system/bin/sh " + target + " </dev/null >/dev/null 2>&1 & " +
+                    "n=0; while [ ! -f /data/adb/note3-power-v11/ready ] && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done; test -f /data/adb/note3-power-v11/ready; " +
+                    "p=$(cat /data/adb/note3-power-v11/pid); kill -0 $p; " +
+                    "test \"$(settings get global " + KEY_RANGE + ")\" = " + low + ":" + high + "; echo NOTE3_OK";
+                Process process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                try (InputStream in = process.getInputStream()) {
+                    byte[] buf = new byte[4096]; int n;
+                    while ((n = in.read(buf)) != -1) { if (output.size() < 16384) output.write(buf, 0, n); }
+                }
+                int exit = process.waitFor();
+                String result = output.toString("UTF-8");
+                message = exit == 0 && result.contains("NOTE3_OK")
+                    ? "설정 저장 및 데몬 실행 확인: " + low + "% 시작 / " + high + "% 중지"
+                    : "데몬 설치 또는 실행 확인 실패 (" + exit + ")\n" + result;
+            } catch (Exception e) {
+                message = "루트 실행 오류: " + e.getClass().getSimpleName() + ": " + e.getMessage();
             }
-        } catch (Exception e) {
-            updateStatus("저장 오류: " + e.getClass().getSimpleName());
-        }
+            final String result = message;
+            runOnUiThread(() -> {
+                saving = false;
+                updateStatus(result);
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+            });
+        }, "note3-power-install").start();
     }
 
     private Button smallButton(String s) {
