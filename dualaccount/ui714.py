@@ -84,8 +84,8 @@ s=s[:a]+'''    internal fun ensureUpdateVpn711(reason:String) {
                     }
                     // KEEP joins a running core recovery; subsequent ticks can
                     // retry a completed failed job, not create parallel tunnels.
-                    repeat(70){
-                        if(!vpnWanted714(core)||route.healthy.value)return@repeat
+                    for(tick in 1..70){
+                        if(!vpnWanted714(core)||route.healthy.value)break
                         delay(500L)
                     }
                     if(route.healthy.value){updateVpnDone714=true;break}
@@ -109,7 +109,13 @@ s=one(s,'''        com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA-ge
         return mediaSession''')
 # Recover the saved music board even when the previous service's in-memory
 # snapshot was lost in package replacement. Never invent a new song/queue.
-s=one(s,'    internal fun resumeStream707():Boolean{','''    private fun savedStream714():Stream707? {
+s=one(s,'    internal fun resumeStream707():Boolean{','''    private fun hasSavedStream714():Boolean {
+        if(stream707!=null)return true
+        if(!qbInit.value || !dataStore.get(PersistentQueueKey,true))return false
+        val q=queueBoard.getCurrentQueue() ?:return false
+        return q.queue.getOrNull(q.queuePos)!=null
+    }
+    private fun savedStream714():Stream707? {
         stream707?.let { return it }
         if(!qbInit.value || !dataStore.get(PersistentQueueKey,true))return null
         val q=queueBoard.getCurrentQueue() ?:return null
@@ -123,7 +129,7 @@ s=one(s,'        val saved=stream707 ?: return false','''        val saved=saved
         log714("return music snapshot="+(if(stream707==null)"saved-board" else "live"))''')
 # A new resource ID alone is insufficient for hosts with legacy action
 # caching. Both API representations get the same versioned button list.
-s=one(s,'val fmLayout707=(if(carActive704 && stream707!=null)listOf(','val fmLayout707=(if(carActive704 && savedStream714()!=null)listOf(')
+s=one(s,'val fmLayout707=(if(carActive704 && stream707!=null)listOf(','val fmLayout707=(if(carActive704 && hasSavedStream714())listOf(')
 s=one(s,'''CommandButton.Builder().setCustomIconResId(R.drawable.polaris714_stream_label)
                     .setDisplayName("스트리밍")
                     .setSessionCommand(androidx.media3.session.SessionCommand(AaRoutes705.STREAM,android.os.Bundle.EMPTY))''','''CommandButton.Builder(CommandButton.ICON_UNDEFINED)
@@ -179,8 +185,10 @@ s=one(s,'''        if (!polarisAaStartReady()) return
 s=one(s,'''            if (!qbInit.value) {
                 initQueue(onlyIfNeeded = true)
                 resumeOnLaunchIfAsked()
-            }''','''            if (!qbInit.value) initQueue(onlyIfNeeded = true)
-            resumeOnLaunchIfAsked()''')
+            }''','''            if (!qbInit.value) {
+                initQueue(onlyIfNeeded = true)
+                resumeOnLaunchIfAsked()
+            }else if(recentUpdate714()) resumeOnLaunchIfAsked()''')
 p.write_text(s)
 p=host/"playback/MediaLibrarySessionCallback.kt"
 s=p.read_text()
