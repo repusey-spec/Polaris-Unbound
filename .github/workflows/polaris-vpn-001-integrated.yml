@@ -1,7 +1,7 @@
-name: Polaris 7.15 - dual account production integration
+name: Polaris 7.16 - dual account production integration
 on:
   push:
-    branches: [release/polaris-7.15]
+    branches: [release/polaris-7.16]
     paths: [".github/workflows/polaris-vpn-001-integrated.yml", "polarisvpn/**", "dualaccount/**"]
   workflow_dispatch:
 permissions:
@@ -9,7 +9,7 @@ permissions:
   statuses: write
   actions: read
 concurrency:
-  group: polaris-715-production
+  group: polaris-716-production
   cancel-in-progress: true
 jobs:
   integrated-apk:
@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.15 building" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.16 building" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -40,33 +40,33 @@ jobs:
           cache-read-only: false
       - name: Install native build toolchains
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' 'ndk;29.0.13113456' 'cmake;3.31.6'
-      - name: Restore verified 7.14 integrated source (including VPN AAR)
+      - name: Restore verified 7.15 integrated source (including VPN AAR)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           dest="$RUNNER_TEMP/intertune"
           mkdir -p "$dest" "$RUNNER_TEMP/baseline"
-          archive="$RUNNER_TEMP/baseline/Polaris-7.14-integrated-source.zip"
+          archive="$RUNNER_TEMP/baseline/Polaris-7.15-integrated-source.zip"
           curl --fail --silent --show-error --location --retry 3 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15926370602/zip" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16804308901/zip" \
             -o "$archive"
-          echo "9eaa3660b8a7a1c61227260775dbc2aeaeb8dd94c180717b4a2923a9686cfda9  $archive" | sha256sum -c -
+          echo "0681bcabd67a62d6fa3eef815841f6ad9b5352a29459362405a0a980bc28201e  $archive" | sha256sum -c -
           unzip -q "$archive" -d "$RUNNER_TEMP/baseline"
-          tar -xzf "$RUNNER_TEMP/baseline/Polaris-7.14-integrated-source.tar.gz" -C "$dest"
+          tar -xzf "$RUNNER_TEMP/baseline/Polaris-7.15-integrated-source.tar.gz" -C "$dest"
           test -s "$dest/app/libs/windscribe-core.aar"
           test -s "$dest/app/libs/windscribe-core-dependencies.gradle"
           unzip -tq "$dest/app/libs/windscribe-core.aar"
-          grep -F 'versionCode = 100714' "$dest/app/build.gradle.kts"
+          grep -F 'versionCode = 100715' "$dest/app/build.gradle.kts"
           test -f "$dest/app/src/main/res/drawable/polaris714_bass_0.xml"
           echo "PASS: exact integrated baseline restored; no engine reconstruction or VPN rebuild"
-      - name: Apply only 7.15 correction and restore original signer
+      - name: Apply only 7.16 correction and restore original signer
         run: |
           set -euo pipefail
-          python3 -m py_compile dualaccount/ui715.py
-          python3 dualaccount/ui715.py "$RUNNER_TEMP/intertune"
+          python3 -m py_compile dualaccount/ui716.py
+          python3 dualaccount/ui716.py "$RUNNER_TEMP/intertune"
           chmod +x "$RUNNER_TEMP/intertune/gradlew"
           base64 -d .github/polaris-debug.keystore.b64 > "$RUNNER_TEMP/intertune/polaris.jks"
           cat > "$RUNNER_TEMP/intertune/keystore.properties" <<'EOF'
@@ -85,12 +85,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p delivery
-          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.15_${{ matrix.arch }}.apk
-          APK=delivery/Polaris_7.15_${{ matrix.arch }}.apk
+          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.16_${{ matrix.arch }}.apk
+          APK=delivery/Polaris_7.16_${{ matrix.arch }}.apk
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging "$APK" | tee delivery/badging.txt
-          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100715' versionName='7.15'" delivery/badging.txt
-          grep -Fx "application-label:'Polaris 7.15'" delivery/badging.txt
+          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100716' versionName='7.16'" delivery/badging.txt
+          grep -Fx "application-label:'Polaris 7.16'" delivery/badging.txt
           grep -E "^native-code: .*arm64-v8a.*armeabi-v7a|^native-code: .*armeabi-v7a.*arm64-v8a" delivery/badging.txt
           "$AAPT" dump resources "$APK" > "$RUNNER_TEMP/apk-resources.txt"
           for item in bass_0 bass_1 bass_2 bass_3 stream_label radio_label; do
@@ -103,7 +103,7 @@ jobs:
           apk=next(Path("delivery").glob("*.apk"))
           with zipfile.ZipFile(apk) as z:
               dex=[z.read(n) for n in z.namelist() if n.endswith(".dex")]
-              for marker in ["Polaris714","POLARIS_SWITCH_FM_714","POLARIS_RESUME_STREAM_714","POLARIS_BASS_CYCLE_714_","AA714 ","AA715 VPN refresh start","AA715 retry same online item"]:
+              for marker in ["Polaris714","POLARIS_SWITCH_FM_714","POLARIS_RESUME_STREAM_714","POLARIS_BASS_CYCLE_714_","AA714 ","AA715 VPN refresh start","AA715 retry same online item","AA716 VPN ","polaris:settings:716:vpn-refresh"]:
                   assert any(marker.encode() in data for data in dex), marker
                   print("DEX marker verified:",marker)
           PY
@@ -123,7 +123,7 @@ jobs:
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
-          with zipfile.ZipFile('delivery/Polaris_7.15_${{ matrix.arch }}.apk') as z:
+          with zipfile.ZipFile('delivery/Polaris_7.16_${{ matrix.arch }}.apk') as z:
               libs=[n for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')]
               assert {n.split('/')[1] for n in libs} == {'arm64-v8a','armeabi-v7a'}
               from collections import defaultdict
@@ -136,7 +136,7 @@ jobs:
                       f.write(f'{value/1000000:.3f} MB {key}\n')
               print(Path('delivery/size-breakdown.txt').read_text())
               print(libs)
-              print("APK size MB:", Path('delivery/Polaris_7.15_${{ matrix.arch }}.apk').stat().st_size / 1000000)
+              print("APK size MB:", Path('delivery/Polaris_7.16_${{ matrix.arch }}.apk').stat().st_size / 1000000)
               for entry in z.infolist():
                   if entry.filename.startswith('lib/') and entry.filename.endswith('.so'):
                       assert entry.compress_type != zipfile.ZIP_STORED, 'Uncompressed native library: '+entry.filename
@@ -147,7 +147,7 @@ jobs:
           sha256sum "$APK" > delivery/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Polaris-7.15-${{ matrix.arch }}-APK
+          name: Polaris-7.16-${{ matrix.arch }}-APK
           path: delivery/
           if-no-files-found: error
           retention-days: 14
@@ -161,18 +161,18 @@ jobs:
             --exclude='./.kotlin' --exclude='*/.cxx' --exclude='*/.idea' \
             --exclude='*.jks' --exclude='*.keystore' --exclude='*.p12' \
             --exclude='keystore.properties' --exclude='local.properties' \
-            --exclude='*.apk' -czf "$RUNNER_TEMP/Polaris-7.15-integrated-source.tar.gz" .
-          tar -tzf "$RUNNER_TEMP/Polaris-7.15-integrated-source.tar.gz" > "$RUNNER_TEMP/source-manifest.txt"
+            --exclude='*.apk' -czf "$RUNNER_TEMP/Polaris-7.16-integrated-source.tar.gz" .
+          tar -tzf "$RUNNER_TEMP/Polaris-7.16-integrated-source.tar.gz" > "$RUNNER_TEMP/source-manifest.txt"
           if grep -E '(^|/)(polaris\.jks|keystore\.properties|local\.properties)$' "$RUNNER_TEMP/source-manifest.txt"; then
-            rm -f "$RUNNER_TEMP/Polaris-7.15-integrated-source.tar.gz"
+            rm -f "$RUNNER_TEMP/Polaris-7.16-integrated-source.tar.gz"
             exit 1
           fi
       - name: Retain integrated source for next UI build
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: Polaris-7.15-integrated-source
-          path: ${{ runner.temp }}/Polaris-7.15-integrated-source.tar.gz
+          name: Polaris-7.16-integrated-source
+          path: ${{ runner.temp }}/Polaris-7.16-integrated-source.tar.gz
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
@@ -186,4 +186,4 @@ jobs:
         run: |
           state=failure
           if [ "$BUILD_RESULT" = success ]; then state=success; fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.15 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=polaris/build-${{ matrix.arch }} -f description="Polaris 7.16 $BUILD_RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
