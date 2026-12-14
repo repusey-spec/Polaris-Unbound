@@ -44,7 +44,7 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
     private fun recoverOnlineVpn715(id:String,error:PlaybackException,localSong:Boolean):Boolean {
         if(!carActive704 || isCasting || localSong || !isNetworkConnected.value ||
             !activePlayer.playWhenReady || activePlayer.currentMediaItem?.mediaId!=id ||
-            activePlayer.playbackState!=STATE_IDLE || readyFor==id ||
+            readyFor==id ||
             downloadUtil.isDownloaded(id) || downloadCache.holdsWhole(id) ||
             playerCache.holdsWhole(id))return false
         val core=applicationContext as? com.windscribe.vpn.Windscribe ?:return false
@@ -75,6 +75,8 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
         aaVpnRecovery715=scope.launch {
             var verified=false
             try {
+                // Media3 reports onPlayerError immediately before transitioning to IDLE.
+                delay(100L)
                 if(!stillWanted() || !vpnWanted714(core))return@launch
                 route.invalidate715()
                 // The same selected-city reset/connect path as the manual VPN screen.
