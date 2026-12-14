@@ -8,7 +8,7 @@ android {
         applicationId = "com.note3.powermanager"
         minSdk = 23
         targetSdk = 30
-        versionCode = 102
-        versionName = "1.2"
+        versionCode = 103
+        versionName = "1.3"
     }
 }
