@@ -1,7 +1,7 @@
 name: Note3 Power APK
 on:
   push:
-    branches: [ note3-power-v1.1 ]
+    branches: [ note3-power-v1.2 ]
     paths:
       - 'powerapp/**'
       - '.github/workflows/note3-power.yml'
@@ -25,7 +25,7 @@ jobs:
       - name: Verify APK package, signature, and 32-bit compatibility
         run: |
           mkdir -p dist
-          cp powerapp/build/outputs/apk/debug/powerapp-debug.apk dist/Note3-Power-v1.1-test.apk
+          cp powerapp/build/outputs/apk/debug/powerapp-debug.apk dist/Note3-Power-v1.2-test.apk
           BT="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$ANDROID_HOME/build-tools/$BT/aapt" dump badging dist/*.apk
           "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs dist/*.apk
@@ -34,7 +34,7 @@ jobs:
           sha256sum dist/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Note3-Power-v1.1-test
+          name: Note3-Power-v1.2-test
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
