@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""7.15: bounded AA online playback VPN recovery, applied to exact 7.14 source."""
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+host=root/"app/src/main/java/com/dd3boh/outertune"
+def edit(p,a,b):
+    s=p.read_text()
+    assert s.count(a)==1,(str(p),a[:100],s.count(a))
+    p.write_text(s.replace(a,b,1))
+g=root/"app/build.gradle.kts"
+edit(g,"versionCode = 100714","versionCode = 100715")
+edit(g,'versionName = "7.14"','versionName = "7.15"')
+for p in [root/"app/src/main/AndroidManifest.xml",*list((root/"app/src").glob("*/res/values*/*.xml"))]:
+    s=p.read_text(); t=s.replace("Polaris 7.14","Polaris 7.15")
+    if s!=t:p.write_text(t)
+
+p=host/"polaris/PolarisRouteIpProbe.kt"
+edit(p,"    fun icon(): Int",'''    // Do not reuse the previous minute's IP check after a server refresh.
+    suspend fun verifyFresh715(app:Windscribe):Boolean {
+        val f=current.value ?: return false
+        if(!activeVpn(app))return false
+        val id=app.vpnConnectionStateManager.state.value.connectionId
+        val (r,m)=measure(f)
+        val ok=activeVpn(app) && id==app.vpnConnectionStateManager.state.value.connectionId &&
+            r.ip!=null && m.ip!=null && r.ip!=m.ip
+        verified.value=ok
+        if(!ok)catalogue709.value=false
+        PolarisVpnReport.note("AA715 fresh route verified="+ok)
+        return ok
+    }
+    fun invalidate715() {
+        catalogue709.value=false
+        verified.value=false
+    }
+
+    fun icon(): Int''')
+
+p=host/"playback/MusicService.kt"
+edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecovery715:Job?=null
+    private var lastVpnRecovery715:Long?=null
+    private var playGeneration715=0L
+
+    private fun recoverOnlineVpn715(id:String,error:PlaybackException,localSong:Boolean):Boolean {
+        if(!carActive704 || isCasting || localSong || !isNetworkConnected.value ||
+            !activePlayer.playWhenReady || activePlayer.currentMediaItem?.mediaId!=id ||
+            activePlayer.playbackState!=STATE_IDLE || readyFor==id ||
+            downloadUtil.isDownloaded(id) || downloadCache.holdsWhole(id) ||
+            playerCache.holdsWhole(id))return false
+        val core=applicationContext as? com.windscribe.vpn.Windscribe ?:return false
+        if(!vpnWanted714(core) || core.preference.sessionHash.isNullOrBlank() ||
+            !core.userRepository.get().accountStatusOkay() || updateVpnJob714?.isActive==true)return false
+        val route=com.dd3boh.outertune.polaris.PolarisRouteIpProbe
+        // Do not reconnect for unavailable songs, age gates, or local/decoder faults.
+        val passing=Recovery.kind(error)==Recovery.Kind.PASSING
+        val connectionRejected=YTPlayerUtils.isConnectionTurnedAway(error)
+        if(!passing && !(connectionRejected && !route.catalogReady709.value))return false
+        if(aaVpnRecovery715?.isActive==true)return true
+        val state=core.vpnConnectionStateManager.state.value.status
+        if(state!=com.windscribe.vpn.backend.VPNState.Status.Connected &&
+            state!=com.windscribe.vpn.backend.VPNState.Status.Disconnected)return false
+        val now=SystemClock.elapsedRealtime()
+        if(lastVpnRecovery715?.let{now-it<120_000L}==true)return false
+        lastVpnRecovery715=now
+        val generation=playGeneration715
+        val index=activePlayer.currentMediaItemIndex
+        val position=activePlayer.currentPosition
+        fun stillWanted()=generation==playGeneration715 && carActive704 && !isCasting &&
+            activePlayer.playWhenReady && activePlayer.playbackState==STATE_IDLE &&
+            activePlayer.currentMediaItem?.mediaId==id && activePlayer.currentMediaItemIndex==index
+        quietRetryJob?.cancel()
+        com.dd3boh.outertune.polaris.PolarisErrorReport.record(
+            "AA715 VPN refresh start state="+state+" route="+route.healthy.value+
+                " catalogue="+route.catalogReady709.value+" error="+Recovery.what(error))
+        aaVpnRecovery715=scope.launch {
+            var verified=false
+            try {
+                if(!stillWanted() || !vpnWanted714(core))return@launch
+                route.invalidate715()
+                // The same selected-city reset/connect path as the manual VPN screen.
+                // Do not alter selected server, protocol, credentials or split routing.
+                core.autoConnectionManager.reset()
+                val connected=kotlinx.coroutines.withTimeoutOrNull(40_000L) {
+                    core.autoConnectionManager.connectInForeground(com.windscribe.vpn.backend.utils.ConnectSource.User)
+                }==true
+                if(connected && vpnWanted714(core)){
+                    verified=kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                        repeat(3){
+                            if(!vpnWanted714(core))return@withTimeoutOrNull false
+                            if(route.verifyFresh715(core))return@withTimeoutOrNull true
+                            delay(1_000L)
+                        }
+                        false
+                    }==true
+                }
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 VPN refresh exception="+e.javaClass.simpleName)
+            }
+            com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 VPN refresh verified="+verified)
+            if(!stillWanted())return@launch
+            if(!verified || !vpnWanted714(core)){
+                // Do not try the stream over an unverified route or skip the whole queue.
+                stopOnError()
+                return@launch
+            }
+            streamAddresses.playerFailedOn(id)
+            // Preserve the current queue and its position. No UI launch or AA replug.
+            com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 retry same online item position="+position)
+            activePlayer.prepare()
+            if(::mediaSession.isInitialized)
+                mediaLibrarySessionCallback.scheduleLanding709(mediaSession,"VPN refresh 715",true)
+        }
+        return true
+    }
+
+    private var updateVpnJob714:Job?=null''')
+edit(p,"        if (NetworkRetryPolicy.waitsForNetwork(!isNetworkConnected.value, error.errorCode, causeCode, localSong)) {",'''        if(failedId!=null && recoverOnlineVpn715(failedId,error,localSong))return
+        if (NetworkRetryPolicy.waitsForNetwork(!isNetworkConnected.value, error.errorCode, causeCode, localSong)) {''')
+edit(p,"    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {",'''    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if(!playWhenReady)playGeneration715++''')
+edit(p,"    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {",'''    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        playGeneration715++''')
+edit(p,"                updateVpnJob714?.isActive==true)return@launch",'''                updateVpnJob714?.isActive==true || aaVpnRecovery715?.isActive==true)return@launch''')
+print("PASS 7.15 exact-source patches: bounded online recovery, fresh route verification, same item retry")
