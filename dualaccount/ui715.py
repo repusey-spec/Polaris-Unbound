@@ -56,8 +56,8 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
         val connectionRejected=YTPlayerUtils.isConnectionTurnedAway(error)
         if(!passing && !connectionRejected && !YTPlayerUtils.isSignInWanted(error) &&
             !(error.errorCode==PlaybackException.ERROR_CODE_REMOTE_ERROR && !route.catalogReady709.value))return false
-        if(YTPlayerUtils.isUnavailableSong(error))return false
-        if(aaVpnRecovery715?.isActive==true)return true
+        if(YTPlayerUtils.isUnavailableSong(error) || Throttle.isAgeGated(error))return false
+        if(aaVpnRecovery715?.isActive==true)return false
         val state=core.vpnConnectionStateManager.state.value.status
         if(state!=com.windscribe.vpn.backend.VPNState.Status.Connected &&
             state!=com.windscribe.vpn.backend.VPNState.Status.Disconnected)return false
@@ -119,6 +119,36 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
             }
             false
         }==true
+    }
+
+    // A dual-account play request can fail before reaching ExoPlayer at all.
+    // Only retry that explicit request if the catalogue is also unhealthy.
+    internal suspend fun recoverBrowseVpn715():Boolean {
+        val route=com.dd3boh.outertune.polaris.PolarisRouteIpProbe
+        if(!carActive704 || route.catalogReady709.value || !isNetworkConnected.value ||
+            aaVpnRecovery715?.isActive==true || updateVpnJob714?.isActive==true ||
+            (activePlayer.isPlaying && !PolarisRadioSession.isRadio(activePlayer.currentMediaItem)))return false
+        val core=applicationContext as? com.windscribe.vpn.Windscribe ?:return false
+        if(!vpnWanted714(core) || core.preference.sessionHash.isNullOrBlank() ||
+            !core.userRepository.get().accountStatusOkay())return false
+        val state=core.vpnConnectionStateManager.state.value.status
+        if(state!=com.windscribe.vpn.backend.VPNState.Status.Connected &&
+            state!=com.windscribe.vpn.backend.VPNState.Status.Disconnected)return false
+        val now=SystemClock.elapsedRealtime()
+        if(lastVpnRecovery715?.let{now-it<120_000L}==true)return false
+        lastVpnRecovery715=now
+        var ok=false
+        val job=scope.launch {
+            com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 browse VPN refresh start")
+            ok=try{refreshVpn715(core)}catch(e:CancellationException){throw e}
+                catch(e:Exception){false}
+            com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 browse VPN refresh verified="+ok)
+            if(ok && ::mediaSession.isInitialized)
+                mediaLibrarySessionCallback.scheduleLanding709(mediaSession,"browse VPN refresh 715",true)
+        }
+        aaVpnRecovery715=job
+        job.join()
+        return ok
     }
 
     internal var vpnRefreshLabel715="선택한 VPN 서버 재연결"
@@ -202,4 +232,20 @@ edit(p,"        val bass712=request?.mediaId?.let{BassChoice710.choice(it)}",'''
                 UnsupportedOperationException("VPN refresh; leave playback unchanged"))
         }
         val bass712=request?.mediaId?.let{BassChoice710.choice(it)}''')
+# Re-resolve a failed dual-account selection once, not a side-effecting search or radio request.
+edit(p,"    override fun onSetMediaItems(",'''    private var requestGeneration715=0L
+
+    override fun onSetMediaItems(''')
+edit(p,"        val request = mediaItems.firstOrNull()","        val request = mediaItems.firstOrNull()\n        val generation715=++requestGeneration715")
+edit(p,"        val resolved = scope.future { request?.let { resolvePlayRequest(it, startPositionMs) } }",'''        val resolved = scope.future {
+            val result=request?.let { resolvePlayRequest(it,startPositionMs) }
+            if(result!=null || request==null || !request.mediaId.startsWith("dual7/") ||
+                !AaRoutes705.carPackage(controller.packageName) || generation715!=requestGeneration715)
+                return@future result
+            if(!service.recoverBrowseVpn715() || generation715!=requestGeneration715)return@future null
+            val picked=app.polaris.dualaccount.DualCarCatalog.queue(context,request.mediaId) ?:return@future null
+            if(generation715!=requestGeneration715)return@future null
+            PolarisErrorReport.record("AA715 retry same browse item")
+            startExternalQueue(picked.first.map { it.toMediaItem() },picked.second,startPositionMs,"Polaris 7 듀얼 계정")
+        }''')
 print("PASS 7.15 exact-source patches: bounded online recovery, same item retry and Home Settings VPN refresh")
