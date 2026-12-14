@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     private int hour = 4, minute = 0;
     private boolean saving;
     private static final String KEY_RANGE = "note3_power_v11_charge_range";
-    private static final String KEY_REBOOT = "note3_power_v11_reboot";
+    private static final String KEY_REBOOT = RebootAlarm.KEY;
 
     private TextView apValue;
     private TextView saverValue;
@@ -163,7 +163,6 @@ public class MainActivity extends Activity {
         setContentView(scroll);
         loadValues();
         updateStatus(null);
-        RebootAlarm.schedule(this);
     }
 
     @Override
@@ -256,7 +255,7 @@ public class MainActivity extends Activity {
         }
         setBar(startBar, startValue, start, 1);
         setBar(chargeBar, chargeValue, charge, CHARGE_MIN);
-        String reboot = Settings.Global.getString(getContentResolver(), KEY_REBOOT);
+        String reboot = RebootAlarm.configured(this);
         if (reboot == null || "null".equals(reboot)) reboot = "0400";
         boolean enabled = reboot != null && reboot.matches("([01][0-9]|2[0-3])[0-5][0-9]");
         if (enabled) { hour = Integer.parseInt(reboot.substring(0, 2)); minute = Integer.parseInt(reboot.substring(2)); }
@@ -266,8 +265,10 @@ public class MainActivity extends Activity {
         if (bootInfo != null) {
             long bootMs = System.currentTimeMillis() - SystemClock.elapsedRealtime();
             String when = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date(bootMs));
-            String result = Settings.Global.getString(getContentResolver(), "note3_power_v12_reboot_status");
-            bootInfo.setText("마지막 실제 부팅: " + when + "\n예약 실행 상태: " + (result == null ? "기록 없음" : result));
+            String result = getSharedPreferences("reboot", MODE_PRIVATE).getString("status", null);
+            long next = getSharedPreferences("reboot", MODE_PRIVATE).getLong("next", 0);
+            String nextText = enabled && next > System.currentTimeMillis() ? new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date(next)) : "미등록";
+            bootInfo.setText("마지막 실제 부팅: " + when + "\n예약 실행 상태: " + (result == null ? "기록 없음" : result) + "\n다음 알람: " + nextText);
         }
     }
 
@@ -302,6 +303,8 @@ public class MainActivity extends Activity {
                 }
                 String target = "/data/adb/service.d/99-note3-power-v11.sh";
                 String command = "set -e; test \"$(id -u)\" = 0; test -d /data/adb; " +
+                    "settings put global note3_power_v11_reboot off; " +
+                    "settings put global " + KEY_REBOOT + " " + schedule + "; " +
                     "test -w /sys/class/power_supply/battery/batt_slate_mode; " +
                     "test -f /sys/class/power_supply/battery/capacity; " +
                     "test -f /sys/class/power_supply/sec-charger/online; " +
@@ -319,7 +322,7 @@ public class MainActivity extends Activity {
                     "settings put global " + KEY_REBOOT + " " + schedule + "; " +
                     "pm grant com.note3.powermanager android.permission.WRITE_SECURE_SETTINGS || true; " +
                     "nohup /system/bin/sh " + target + " </dev/null >/dev/null 2>&1 & " +
-                    "n=0; while [ \"$(cat /data/adb/note3-power-v11/ready 2>/dev/null)\" != 1.2 ] && [ $n -lt 45 ]; do sleep 1; n=$((n+1)); done; test \"$(cat /data/adb/note3-power-v11/ready)\" = 1.2; " +
+                    "n=0; while [ \"$(cat /data/adb/note3-power-v11/ready 2>/dev/null)\" != 1.3 ] && [ $n -lt 45 ]; do sleep 1; n=$((n+1)); done; test \"$(cat /data/adb/note3-power-v11/ready)\" = 1.3; " +
                     "p=$(cat /data/adb/note3-power-v11/pid); kill -0 $p; " +
                     "test \"$(settings get global " + KEY_RANGE + ")\" = " + low + ":" + high + "; test \"$(settings get global " + KEY_REBOOT + ")\" = " + schedule + "; echo NOTE3_OK";
                 Process process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
@@ -339,8 +342,8 @@ public class MainActivity extends Activity {
             final String result = message;
             runOnUiThread(() -> {
                 saving = false;
-                loadValues();
                 RebootAlarm.schedule(this);
+                loadValues();
                 updateStatus(result);
                 Toast.makeText(this, result, Toast.LENGTH_LONG).show();
             });
