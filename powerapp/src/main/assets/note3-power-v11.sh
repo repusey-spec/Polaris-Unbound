@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Note3 Power 1.2: Magisk late-start daemon, independent from app lifecycle.
+# Note3 Power 1.3: Magisk late-start daemon, independent from app lifecycle.
 STATE=/data/adb/note3-power-v11
 BAT=/sys/class/power_supply/battery
 SLATE=$BAT/batt_slate_mode
@@ -45,71 +45,13 @@ case "$(getprop init.svc.note3_powerd)" in running|restarting|stopping) exit 1;;
 stopped=1
 echo note3_ap_hold > /sys/power/wake_unlock 2>/dev/null
 held=0
-BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
-# Record actual kernel boot transition, not merely a reboot command.
-if [ -r "$STATE/reboot-pending" ]; then
-    read pday pboot pattempt ptime < "$STATE/reboot-pending"
-    if [ -n "$BOOT_ID" ] && [ -n "$pboot" ] && [ "$pboot" != "$BOOT_ID" ]; then
-        printf '%s\n' "$pday" > "$STATE/reboot-confirmed-day"
-        settings put global note3_power_v12_reboot_status "예약 요청 후 새 부팅 확인: $(date '+%Y-%m-%d %H:%M:%S')"
-        rm -f "$STATE/reboot-pending"
-    fi
-fi
-printf '1.2\n' > "$STATE/ready"
-echo "Note3 Power 1.2 ready $(date)"
+printf '1.3\n' > "$STATE/ready"
+echo "Note3 Power 1.3 charge daemon ready $(date)"
 valid_pct() {
     case "$1" in ''|*[!0-9]*) return 1;; esac
     [ "$1" -ge 0 ] && [ "$1" -le 100 ]
 }
-# Catch up within 60 minutes, but never carry yesterday's schedule into today.
-# Retry once after 60 seconds if the same kernel is still running.
-check_reboot() {
-    schedule=$(settings get global note3_power_v11_reboot)
-    [ "$schedule" = null ] && schedule=0400
-    case "$schedule" in
-        [01][0-9][0-5][0-9]|2[0-3][0-5][0-9]) ;;
-        *) return ;;
-    esac
-    [ -n "$BOOT_ID" ] || return
-    today=$(date +%Y%m%d)
-    hh=$(date +%H); mm=$(date +%M)
-    shh=${schedule%??}; smm=${schedule#??}
-    nowmin=$(( ${hh#0} * 60 + ${mm#0} ))
-    duemin=$(( ${shh#0} * 60 + ${smm#0} ))
-    delta=$((nowmin-duemin))
-    [ "$delta" -ge 0 ] && [ "$delta" -lt 60 ] || return
-    [ "$(cat "$STATE/reboot-confirmed-day" 2>/dev/null)" != "$today" ] || return
-    # Avoid repeating a request made by the old version on the upgrade day.
-    [ "$(cat "$STATE/reboot-day" 2>/dev/null)" != "$today" ] || return
-    nowsec=$(date +%s)
-    case "$nowsec" in ''|*[!0-9]*) return;; esac
-    count=0
-    if [ -r "$STATE/reboot-pending" ]; then
-        read pday pboot pattempt ptime < "$STATE/reboot-pending"
-        if [ "$pday" = "$today" ]; then
-            [ "$pboot" = "$BOOT_ID" ] || return
-            case "$pattempt" in 1|2) count=$pattempt;; *) return;; esac
-            case "$ptime" in ''|*[!0-9]*) return;; esac
-            [ "$count" -lt 2 ] || return
-            [ "$((nowsec-ptime))" -ge 60 ] || return
-        fi
-    fi
-    count=$((count+1))
-    if printf '%s %s %s %s\n' "$today" "$BOOT_ID" "$count" "$nowsec" > "$STATE/reboot-pending.tmp" &&
-        mv "$STATE/reboot-pending.tmp" "$STATE/reboot-pending"; then
-        settings put global note3_power_v12_reboot_status "재부팅 요청 $count/2: $(date '+%Y-%m-%d %H:%M:%S')"
-        echo "$(date) scheduled reboot attempt=$count"
-        sync
-        /system/bin/reboot
-        rc=$?
-        echo "$(date) reboot command returned $rc"
-        if [ "$rc" -ne 0 ]; then
-            settings put global note3_power_v12_reboot_status "재부팅 명령 오류 $rc ($count/2)"
-        fi
-    fi
-}
 while true; do
-    check_reboot
     soc=$(cat "$BAT/capacity" 2>/dev/null)
     if ! valid_pct "$soc"; then sleep 10; continue; fi
     ap=$(settings get global note3_power_ap_limit)
