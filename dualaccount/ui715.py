@@ -54,7 +54,9 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
         // Do not reconnect for unavailable songs, age gates, or local/decoder faults.
         val passing=Recovery.kind(error)==Recovery.Kind.PASSING
         val connectionRejected=YTPlayerUtils.isConnectionTurnedAway(error)
-        if(!passing && !(connectionRejected && !route.catalogReady709.value))return false
+        if(!passing && !connectionRejected && !YTPlayerUtils.isSignInWanted(error) &&
+            !(error.errorCode==PlaybackException.ERROR_CODE_REMOTE_ERROR && !route.catalogReady709.value))return false
+        if(YTPlayerUtils.isUnavailableSong(error))return false
         if(aaVpnRecovery715?.isActive==true)return true
         val state=core.vpnConnectionStateManager.state.value.status
         if(state!=com.windscribe.vpn.backend.VPNState.Status.Connected &&
@@ -78,23 +80,7 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
                 // Media3 reports onPlayerError immediately before transitioning to IDLE.
                 delay(100L)
                 if(!stillWanted() || !vpnWanted714(core))return@launch
-                route.invalidate715()
-                // The same selected-city reset/connect path as the manual VPN screen.
-                // Do not alter selected server, protocol, credentials or split routing.
-                core.autoConnectionManager.reset()
-                val connected=kotlinx.coroutines.withTimeoutOrNull(40_000L) {
-                    core.autoConnectionManager.connectInForeground(com.windscribe.vpn.backend.utils.ConnectSource.User)
-                }==true
-                if(connected && vpnWanted714(core)){
-                    verified=kotlinx.coroutines.withTimeoutOrNull(25_000L) {
-                        repeat(3){
-                            if(!vpnWanted714(core))return@withTimeoutOrNull false
-                            if(route.verifyFresh715(core))return@withTimeoutOrNull true
-                            delay(1_000L)
-                        }
-                        false
-                    }==true
-                }
+                verified=refreshVpn715(core)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
                 com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 VPN refresh exception="+e.javaClass.simpleName)
@@ -116,6 +102,75 @@ edit(p,"    private var updateVpnJob714:Job?=null",'''    private var aaVpnRecov
         return true
     }
 
+    private suspend fun refreshVpn715(core:com.windscribe.vpn.Windscribe):Boolean {
+        val route=com.dd3boh.outertune.polaris.PolarisRouteIpProbe
+        if(!vpnWanted714(core))return false
+        route.invalidate715()
+        core.autoConnectionManager.reset()
+        val connected=kotlinx.coroutines.withTimeoutOrNull(40_000L) {
+            core.autoConnectionManager.connectInForeground(com.windscribe.vpn.backend.utils.ConnectSource.User)
+        }==true
+        if(!connected || !vpnWanted714(core))return false
+        return kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+            repeat(3){
+                if(!vpnWanted714(core))return@withTimeoutOrNull false
+                if(route.verifyFresh715(core))return@withTimeoutOrNull true
+                delay(1_000L)
+            }
+            false
+        }==true
+    }
+
+    internal var vpnRefreshLabel715="선택한 VPN 서버 재연결"
+        private set
+    private fun refreshSettings715(){
+        if(::mediaSession.isInitialized){
+            runCatching{mediaSession.notifyChildrenChanged(AaRoutes705.SETTINGS,5,null)}
+            runCatching{mediaSession.notifyChildrenChanged(AaRoutes705.LEGACY_SETTINGS,5,null)}
+        }
+    }
+    internal fun manualVpnRefresh715(){
+        scope.launch {
+            if(aaVpnRecovery715?.isActive==true || updateVpnJob714?.isActive==true){
+                vpnRefreshLabel715="이미 VPN 복구 중"
+                refreshSettings715()
+                return@launch
+            }
+            val core=applicationContext as? com.windscribe.vpn.Windscribe
+            if(core==null || !vpnWanted714(core) || core.preference.sessionHash.isNullOrBlank() ||
+                !core.userRepository.get().accountStatusOkay()){
+                vpnRefreshLabel715="VPN 설정 또는 연결 권한 확인"
+                refreshSettings715()
+                return@launch
+            }
+            val state=core.vpnConnectionStateManager.state.value.status
+            if(state!=com.windscribe.vpn.backend.VPNState.Status.Connected &&
+                state!=com.windscribe.vpn.backend.VPNState.Status.Disconnected){
+                vpnRefreshLabel715="VPN 연결 진행 중"
+                refreshSettings715()
+                return@launch
+            }
+            if(lastVpnRecovery715?.let{SystemClock.elapsedRealtime()-it<5_000L}==true){
+                vpnRefreshLabel715="잠시 후 다시 선택하세요"
+                refreshSettings715()
+                return@launch
+            }
+            lastVpnRecovery715=SystemClock.elapsedRealtime()
+            aaVpnRecovery715=scope.launch {
+                vpnRefreshLabel715="서버 갱신 중"
+                refreshSettings715()
+                com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 manual VPN refresh start")
+                val ok=try{refreshVpn715(core)}catch(e:CancellationException){throw e}
+                    catch(e:Exception){false}
+                vpnRefreshLabel715=if(ok)"VPN 갱신 완료" else "VPN 갱신 실패 · 다시 선택"
+                com.dd3boh.outertune.polaris.PolarisErrorReport.record("AA715 manual VPN refresh verified="+ok)
+                if(ok && ::mediaSession.isInitialized)
+                    mediaLibrarySessionCallback.scheduleLanding709(mediaSession,"manual VPN refresh 715",true)
+                refreshSettings715()
+            }
+        }
+    }
+
     private var updateVpnJob714:Job?=null''')
 edit(p,"        if (NetworkRetryPolicy.waitsForNetwork(!isNetworkConnected.value, error.errorCode, causeCode, localSong)) {",'''        if(failedId!=null && recoverOnlineVpn715(failedId,error,localSong))return
         if (NetworkRetryPolicy.waitsForNetwork(!isNetworkConnected.value, error.errorCode, causeCode, localSong)) {''')
@@ -124,4 +179,27 @@ edit(p,"    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: 
 edit(p,"    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {",'''    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         playGeneration715++''')
 edit(p,"                updateVpnJob714?.isActive==true)return@launch",'''                updateVpnJob714?.isActive==true || aaVpnRecovery715?.isActive==true)return@launch''')
-print("PASS 7.15 exact-source patches: bounded online recovery, fresh route verification, same item retry")
+p=host/"playback/MediaLibrarySessionCallback.kt"
+edit(p,"CarSearch.page(BassChoice710.levels.map { bassChoice710(it,actions) },page,pageSize)",
+    "CarSearch.page(BassChoice710.levels.map { bassChoice710(it,actions) }+vpnRefreshItem715(),page,pageSize)")
+edit(p,"    private fun bassRoot710():MediaItem {",'''    private fun vpnRefreshItem715():MediaItem =
+        MediaItem.Builder().setMediaId("polaris:settings:715:vpn-refresh")
+            .setMediaMetadata(MediaMetadata.Builder().setTitle("VPN 수동 갱신")
+                .setSubtitle(service.vpnRefreshLabel715)
+                .setArtworkUri(drawableUri(R.drawable.auto_settings))
+                .setIsBrowsable(false).setIsPlayable(true)
+                .setExtras(style(single=MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM))
+                .build()).build()
+
+    private fun bassRoot710():MediaItem {''')
+edit(p,"library.notifyChildrenChanged(AaRoutes705.SETTINGS,4,null)","library.notifyChildrenChanged(AaRoutes705.SETTINGS,5,null)")
+edit(p,"library.notifyChildrenChanged(AaRoutes705.LEGACY_SETTINGS,4,null)","library.notifyChildrenChanged(AaRoutes705.LEGACY_SETTINGS,5,null)")
+edit(p,"        if(mediaId==BassChoice710.ROOT)return@future LibraryResult.ofItem(bassRoot710(),null)",'''        if(mediaId=="polaris:settings:715:vpn-refresh")return@future LibraryResult.ofItem(vpnRefreshItem715(),null)
+        if(mediaId==BassChoice710.ROOT)return@future LibraryResult.ofItem(bassRoot710(),null)''')
+edit(p,"        val bass712=request?.mediaId?.let{BassChoice710.choice(it)}",'''        if(request?.mediaId=="polaris:settings:715:vpn-refresh"){
+            if(AaRoutes705.carPackage(controller.packageName))service.manualVpnRefresh715()
+            return Futures.immediateFailedFuture<MediaItemsWithStartPosition>(
+                UnsupportedOperationException("VPN refresh; leave playback unchanged"))
+        }
+        val bass712=request?.mediaId?.let{BassChoice710.choice(it)}''')
+print("PASS 7.15 exact-source patches: bounded online recovery, same item retry and Home Settings VPN refresh")
