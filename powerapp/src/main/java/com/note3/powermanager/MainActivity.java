@@ -14,6 +14,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
@@ -36,6 +39,7 @@ public class MainActivity extends Activity {
     private TextView startValue;
     private CheckBox dailyReboot;
     private Button rebootTime;
+    private TextView bootInfo;
     private int hour = 4, minute = 0;
     private boolean saving;
     private static final String KEY_RANGE = "note3_power_v11_charge_range";
@@ -120,6 +124,9 @@ public class MainActivity extends Activity {
         rebootTime = new Button(this);
         rebootTime.setAllCaps(false);
         rebootCard.addView(rebootTime);
+        bootInfo = text("", 14, false, Color.rgb(60, 66, 74));
+        bootInfo.setPadding(0, dp(8), 0, 0);
+        rebootCard.addView(bootInfo);
         rebootTime.setOnClickListener(v -> new TimePickerDialog(this, (picker, h, m) -> {
             hour = h; minute = m; refreshTime();
         }, hour, minute, true).show());
@@ -156,6 +163,7 @@ public class MainActivity extends Activity {
         setContentView(scroll);
         loadValues();
         updateStatus(null);
+        RebootAlarm.schedule(this);
     }
 
     @Override
@@ -255,6 +263,12 @@ public class MainActivity extends Activity {
         dailyReboot.setChecked(enabled);
         refreshTime();
         rebootTime.setEnabled(enabled);
+        if (bootInfo != null) {
+            long bootMs = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+            String when = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date(bootMs));
+            String result = Settings.Global.getString(getContentResolver(), "note3_power_v12_reboot_status");
+            bootInfo.setText("마지막 실제 부팅: " + when + "\n예약 실행 상태: " + (result == null ? "기록 없음" : result));
+        }
     }
 
     private void refreshTime() {
@@ -294,6 +308,10 @@ public class MainActivity extends Activity {
                     "mkdir -p /data/adb/service.d /data/adb/note3-power-v11; " +
                     "cp " + quote(f.getAbsolutePath()) + " " + target + ".tmp; chmod 700 " + target + ".tmp; " +
                     "/system/bin/sh -n " + target + ".tmp; " +
+                    "old=$(cat /data/adb/note3-power-v11/pid 2>/dev/null || true); " +
+                    "case \"$old\" in ''|*[!0-9]*) ;; *) " +
+                    "if [ \"$old\" -gt 1 ] && kill -0 \"$old\" 2>/dev/null && tr '\\\\000' ' ' < /proc/$old/cmdline | grep -q '99-note3-power-v11.sh'; then " +
+                    "kill -TERM \"$old\"; n=0; while kill -0 \"$old\" 2>/dev/null && [ $n -lt 25 ]; do sleep 1; n=$((n+1)); done; ! kill -0 \"$old\" 2>/dev/null; fi;; esac; " +
                     "mv " + target + ".tmp " + target + "; " +
                     "settings put global " + KEY_AP + " " + ap + "; " +
                     "settings put global " + KEY_SAVER + " " + saver + "; " +
@@ -301,9 +319,9 @@ public class MainActivity extends Activity {
                     "settings put global " + KEY_REBOOT + " " + schedule + "; " +
                     "pm grant com.note3.powermanager android.permission.WRITE_SECURE_SETTINGS || true; " +
                     "nohup /system/bin/sh " + target + " </dev/null >/dev/null 2>&1 & " +
-                    "n=0; while [ ! -f /data/adb/note3-power-v11/ready ] && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done; test -f /data/adb/note3-power-v11/ready; " +
+                    "n=0; while [ \"$(cat /data/adb/note3-power-v11/ready 2>/dev/null)\" != 1.2 ] && [ $n -lt 45 ]; do sleep 1; n=$((n+1)); done; test \"$(cat /data/adb/note3-power-v11/ready)\" = 1.2; " +
                     "p=$(cat /data/adb/note3-power-v11/pid); kill -0 $p; " +
-                    "test \"$(settings get global " + KEY_RANGE + ")\" = " + low + ":" + high + "; echo NOTE3_OK";
+                    "test \"$(settings get global " + KEY_RANGE + ")\" = " + low + ":" + high + "; test \"$(settings get global " + KEY_REBOOT + ")\" = " + schedule + "; echo NOTE3_OK";
                 Process process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 try (InputStream in = process.getInputStream()) {
@@ -321,6 +339,8 @@ public class MainActivity extends Activity {
             final String result = message;
             runOnUiThread(() -> {
                 saving = false;
+                loadValues();
+                RebootAlarm.schedule(this);
                 updateStatus(result);
                 Toast.makeText(this, result, Toast.LENGTH_LONG).show();
             });
