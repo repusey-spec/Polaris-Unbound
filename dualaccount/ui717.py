@@ -199,6 +199,10 @@ fun EqualizerEntry(navController:NavController){
 ''')
 p=host/"ui/component/EqualizerGraph.kt"
 s=p.read_text().replace("EqualizerAudioProcessor","PolarisEq717").replace("(maxDb - t * 2 * maxDb).roundToInt().toFloat()","((maxDb - t * 2 * maxDb)*2).roundToInt()/2f")
+s=s.replace('(2 * maxDb).toInt() - 1','(4 * maxDb).toInt() - 1').replace('target.roundToInt().toFloat().coerceIn(-maxDb, maxDb)','((target*2).roundToInt()/2f).coerceIn(-maxDb,maxDb)')
+s=s.replace('if (hz >= 1000) "${(hz / 1000).roundToInt()}k" else "${hz.roundToInt()}"','if (hz >= 1000) (hz / 1000).toString()+"k" else hz.roundToInt().toString()')
+s=s.replace('if (hz >= 1000) "${(hz / 1000).roundToInt()} kHz" else "${hz.roundToInt()} Hz"','hz.roundToInt().toString()+" Hz"')
+s=s.replace('db.roundToInt().let { if (it > 0) "+$it" else "$it" }','(if(db>0) "+" else "")+db.toString()')
 p.write_text(s)
 p=host/"playback/MusicService.kt"
 edit(p,"val equalizerProcessor = EqualizerAudioProcessor()\n    private var musicEq702=EqualizerAudioProcessor.Settings.OFF","val equalizerProcessor = PolarisEq717()")
@@ -286,6 +290,62 @@ class RadioBass702Test {
         assertTrue(PolarisEq717.Settings(true,List(5){0f}).isFlat)
         assertFalse(PolarisEq717.Settings(true,listOf(3f,0f,0f,0f,0f)).isFlat)
         assertFalse(PolarisEq717.Settings(true,listOf(-3f,0f,0f,0f,0f)).isFlat)
+    }
+}
+''')
+(test/"playback/PolarisEq717Test.kt").write_text('''package com.dd3boh.outertune.playback
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.*
+import org.junit.Assert.*
+import org.junit.Test
+class PolarisEq717Test {
+    private val rate=48000
+    private fun measure(gains:List<Float>,hz:Double):Double{
+        val p=PolarisEq717().apply{
+            settings=PolarisEq717.Settings(true,gains)
+            configure(AudioProcessor.AudioFormat(rate,2,C.ENCODING_PCM_FLOAT))
+            flush()
+        }
+        var si=0.0;var so=0.0
+        for(at in 0 until rate step 1000){
+            val b=ByteBuffer.allocateDirect(8000).order(ByteOrder.nativeOrder())
+            for(i in 0 until 1000){
+                val x=(0.1*sin(2*PI*hz*(at+i)/rate)).toFloat()
+                b.putFloat(x);b.putFloat(x)
+            }
+            b.flip();p.queueInput(b);val o=p.output
+            for(i in 0 until 1000){
+                val y=o.float.toDouble();val right=o.float.toDouble()
+                assertEquals(y,right,0.00001)
+                if(at>=rate/2){
+                    val x=0.1*sin(2*PI*hz*(at+i)/rate)
+                    si+=x*x;so+=y*y
+                }
+            }
+        }
+        return 10*log10(so/si)
+    }
+    @Test fun gainMatchesRequestedWithoutGlobalAttenuation(){
+        for((i,hz) in PolarisEq717.BANDS.withIndex()){
+            for(db in listOf(-6f,6f)){
+                val g=List(5){if(it==i)db else 0f}
+                assertEquals(db.toDouble(),measure(g,hz),0.12)
+                assertEquals(0.0,measure(g,if(hz<1000)10000.0 else 50.0),0.12)
+            }
+        }
+    }
+    @Test fun offPreservesPcm(){
+        val p=PolarisEq717().apply{
+            settings=PolarisEq717.Settings.OFF
+            configure(AudioProcessor.AudioFormat(rate,2,C.ENCODING_PCM_16BIT));flush()
+        }
+        val bytes=ByteArray(4000){(it*37).toByte()}
+        val b=ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes)
+        b.flip();p.queueInput(b)
+        assertArrayEquals(bytes,ByteArray(bytes.size).also{p.output.get(it)})
     }
 }
 ''')
