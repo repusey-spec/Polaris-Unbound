@@ -77,7 +77,7 @@ jobs:
           EOF
       - name: Verify FM voice and liked snapshot unit tests
         working-directory: ${{ runner.temp }}/intertune
-        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.polaris.PolarisRadioRank701Test" --tests "com.dd3boh.outertune.polaris.RadioBass702Test" --tests "com.dd3boh.outertune.playback.CarPlaybackMode704Test" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.BassChoice710Test" --stacktrace --max-workers=2
+        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.polaris.PolarisRadioRank701Test" --tests "com.dd3boh.outertune.polaris.RadioBass702Test" --tests "com.dd3boh.outertune.playback.CarPlaybackMode704Test" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.BassChoice710Test" --tests "com.dd3boh.outertune.playback.PolarisEq717Test" --stacktrace --max-workers=2
       - name: Compile and sign integrated player APK
         working-directory: ${{ runner.temp }}/intertune
         run: ./gradlew --build-cache :app:assembleCoreRelease --stacktrace --max-workers=2
