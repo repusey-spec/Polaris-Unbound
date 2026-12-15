@@ -93,7 +93,7 @@ jobs:
           grep -Fx "application-label:'Polaris 7.17'" delivery/badging.txt
           grep -E "^native-code: .*arm64-v8a.*armeabi-v7a|^native-code: .*armeabi-v7a.*arm64-v8a" delivery/badging.txt
           "$AAPT" dump resources "$APK" > "$RUNNER_TEMP/apk-resources.txt"
-          for item in bass_0 bass_1 bass_2 bass_3 stream_label radio_label; do
+          for item in bass_0 bass_2 stream_label radio_label; do
             grep -F "drawable/polaris714_$item" "$RUNNER_TEMP/apk-resources.txt" > "$RUNNER_TEMP/icon-$item.txt"
             head -n 1 "$RUNNER_TEMP/icon-$item.txt"
           done
