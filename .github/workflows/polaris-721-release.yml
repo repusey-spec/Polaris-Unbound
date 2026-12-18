@@ -1,7 +1,7 @@
 name: Polaris 7.21 phase 2 - validation and signed Universal APK
 on:
-  push:
-    branches: [dev/polaris-721-phase2]
+  pull_request:
+    branches: [dev/polaris-720-phase1]
     paths: [".github/workflows/polaris-721-release.yml", "dualaccount/phase2_721.py"]
   workflow_dispatch:
 permissions:
@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   validate:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/polaris-721-phase2')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -23,7 +24,7 @@ jobs:
       - uses: android-actions/setup-android@v4
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: false
+          cache-read-only: true
       - name: Install verified build toolchains
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' 'ndk;29.0.13113456' 'cmake;3.31.6'
       - name: Restore exact 7.20 source
