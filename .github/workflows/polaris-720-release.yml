@@ -51,7 +51,7 @@ jobs:
         run: ./gradlew --build-cache :app:processCoreReleaseResources :app:compileCoreReleaseKotlin --stacktrace --max-workers=2
       - name: Test independent recommendation snapshot and Polaris regressions
         working-directory: ${{ runner.temp }}/intertune
-        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.playback.QuickPicksSnapshot720Test" --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.PolarisEq717Test" --tests "com.dd3boh.outertune.playback.PolarisLimiter718Test" --stacktrace --max-workers=2
+        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.playback.PolarisRetirement720Test" --tests "com.dd3boh.outertune.playback.QuickPicksSnapshot720Test" --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.PolarisEq717Test" --tests "com.dd3boh.outertune.playback.PolarisLimiter718Test" --stacktrace --max-workers=2
 
       - name: Restore original signer
         run: |
