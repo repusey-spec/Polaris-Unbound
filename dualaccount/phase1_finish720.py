@@ -148,3 +148,28 @@ edit(p,'        super.onCreate()','''        super.onCreate()
 p=h/'MainActivity.kt'
 edit(p,'                coroutineScope.launch { updateChecker.check() }','')
 print('Final UI and migration changes applied')
+for name in ["AutoPlaylistScreen.kt","OnlinePlaylistScreen.kt"]:
+ p=h/'ui/screens/playlist'/name
+ sub(p,r'(?ms)^                    IconButton\(onClick = \{ navController.navigate\("recognition"\) }\) \{.*?^                    }\n','',1)
+p=h/'ui/screens/search/SearchScreen.kt'
+sub(p,r'(?ms)^                        Box\(\n(?:(?!^                        Box\().)*?\.tourTarget\(Tour.RECOGNISE\).*?^                        }\n','',1)
+p=h/'ui/screens/settings/SettingsTwoPane.kt'
+for target,func in [('Tour.ROUTE_WIDGETS','WidgetsSettings'),('"settings/recognition"','RecognitionSettings'),('"settings/library/lyrics"','LyricsSettings')]:
+ edit(p,f'        {target} -> {func}(navController, scrollBehavior)',f'        {target} -> Unit')
+p=h/'ui/navigation/AppNavGraph.kt'
+edit(p,'                WidgetsSettings(navController, scrollBehavior)','                LaunchedEffect(Unit) { navController.popBackStack() }')
+# No lyrics provider or retired pin is reachable via saved profile.
+test=r/'app/src/test/java/com/dd3boh/outertune/playback/PolarisRetirement720Test.kt'
+test.write_text('''package com.dd3boh.outertune.playback
+import com.dd3boh.outertune.ui.player.PlayerPin
+import com.dd3boh.outertune.ui.player.PlayerPins
+import org.junit.Assert.assertFalse
+import org.junit.Test
+class PolarisRetirement720Test {
+    @Test fun lyricPinsCannotReturnFromOldSettings() {
+        assertFalse(PlayerPins.read("").values.flatten().contains(PlayerPin.LYRICS))
+        assertFalse(PlayerPins.read("CLASSIC=LYRICS+LIKE;CONNECTED_TITLE=LYRICS;CONNECTED_ROW=LYRICS+TIMER")
+            .values.flatten().contains(PlayerPin.LYRICS))
+    }
+}
+''')
