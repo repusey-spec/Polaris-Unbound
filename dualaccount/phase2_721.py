@@ -211,3 +211,17 @@ class PolarisPhase2721Test {
     }
 }
 ''')
+
+# The integrated baseline only configured dependency repositories, not plugin repositories.
+# CI must be reproducible on a clean runner without the previous Gradle plugin cache.
+settings = root/'settings.gradle.kts'
+if 'pluginManagement {' not in settings.read_text():
+ edit(settings, 'dependencyResolutionManagement {', '''pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {''')
