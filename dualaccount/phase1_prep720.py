@@ -161,6 +161,9 @@ for module in ['kugou','lrclib']:
 # Tests: remove provider-specific tests, preserve common and YouTube regression tests.
 test=root/'app/src/test/java/com/dd3boh/outertune/lyrics'
 for name in ['KuGouLyricsProviderTest.kt','LrcLibLyricsProviderTest.kt','LyricsProbe.kt']:remove(test/name)
+# Remove obsolete BetterLyrics HTTP-provider tests only; preserve common TTML parser test.
+p=test/'BetterLyricsTest.kt'
+s=p.read_text();a=s.index('    @Test\n');b=s.index('    @Test\n    fun `TTML counts',a);p.write_text(s[:a]+s[b:])
 p=test/'LyricsMatchTest.kt'
 s=p.read_text().replace('import com.dd3boh.lrclib.models.Track\n','')
 a=s.index('    private fun track(');b=s.index('    @Test',a);s=s[:a]+s[b:]
