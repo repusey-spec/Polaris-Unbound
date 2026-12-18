@@ -1,0 +1,61 @@
+name: Polaris 7.20 phase 1 preparation - compile and regression only
+on:
+  push:
+    branches: [dev/polaris-720-phase1]
+    paths: [".github/workflows/polaris-720-phase1-check.yml", "dualaccount/phase1_prep720.py"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: polaris-720-phase1-check
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Install verified build toolchains
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' 'ndk;29.0.13113456' 'cmake;3.31.6'
+      - name: Restore exact 7.19 source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/intertune" "$RUNNER_TEMP/baseline"
+          archive="$RUNNER_TEMP/baseline/Polaris-7.19-integrated-source.zip"
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17007858440/zip" -o "$archive"
+          echo "42a498aeb10e1415f07c90713a2a06232887b4dae27711435f6bb31397fe81fb  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/baseline"
+          tar -xzf "$RUNNER_TEMP/baseline/Polaris-7.19-integrated-source.tar.gz" -C "$RUNNER_TEMP/intertune"
+          test -s "$RUNNER_TEMP/intertune/app/libs/windscribe-core.aar"
+          grep -F 'versionCode = 100719' "$RUNNER_TEMP/intertune/app/build.gradle.kts"
+      - name: Apply preparation only
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dualaccount/phase1_prep720.py
+          python3 dualaccount/phase1_prep720.py "$RUNNER_TEMP/intertune"
+          chmod +x "$RUNNER_TEMP/intertune/gradlew"
+      - name: Compile app sources and resources (no APK)
+        working-directory: ${{ runner.temp }}/intertune
+        run: ./gradlew --build-cache :app:processCoreReleaseResources :app:compileCoreReleaseKotlin --stacktrace --max-workers=2
+      - name: Test independent recommendation snapshot, lyric migration and Polaris regressions
+        working-directory: ${{ runner.temp }}/intertune
+        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.playback.QuickPicksSnapshot720Test" --tests "com.dd3boh.outertune.lyrics.LyricsSourcesTest" --tests "com.dd3boh.outertune.lyrics.LyricsMatchTest" --tests "com.dd3boh.outertune.lyrics.LyricsLookupTest" --tests "com.dd3boh.outertune.lyrics.LyricsSearchAllTest" --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.PolarisEq717Test" --tests "com.dd3boh.outertune.playback.PolarisLimiter718Test" --stacktrace --max-workers=2
+      - name: Ensure no APK exists
+        if: always()
+        run: |
+          set -euo pipefail
+          if find "$RUNNER_TEMP/intertune/app/build/outputs" -type f -name '*.apk' 2>/dev/null | grep -q .; then
+            echo "Unexpected APK generated"; exit 1
+          fi
+          echo "No APK generated: compile / JVM regression validation only."
