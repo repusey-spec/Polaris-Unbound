@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile dualaccount/phase3_timer.py
           python3 dualaccount/phase3_timer.py "$RUNNER_TEMP/intertune"
-          for p in phase3_shell.patch phase3_shell_fix.patch phase3_radio.patch phase3_aa.patch; do
+          for p in phase3_shell.patch phase3_shell_fix.patch phase3_radio.patch phase3_aa.patch phase3_phone.patch; do
             patch --batch --forward -d "$RUNNER_TEMP/intertune" -p1 < "dualaccount/$p"
           done
           grep -F 'versionCode = 100800' "$RUNNER_TEMP/intertune/app/build.gradle.kts"
