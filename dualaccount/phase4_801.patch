@@ -1,0 +1,1586 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 61e4f70..5018c21 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -55,8 +55,8 @@ android {
+         resourceConfigurations += listOf("en", "ko")
+         minSdk = 24
+         targetSdk = 36
+-        versionCode = 100800
+-        versionName = "8.0"
++        versionCode = 100801
++        versionName = "8.01"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+         // Obfuscated, not encrypted, and the difference matters. Anything the app can read, so
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index d5c8a3b..45fb957 100755
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -52,7 +52,7 @@
+         android:fullBackupContent="false"
+         android:appCategory="audio"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="Polaris 8.0"
++        android:label="Polaris 8.01"
+         android:roundIcon="@mipmap/ic_launcher_round"
+         android:supportsRtl="true" tools:replace="android:supportsRtl"
+         android:theme="@style/Theme.OuterTune"
+@@ -84,7 +84,7 @@
+                 tools:node="remove" />
+         </provider>
+         <activity
+-            android:name=".MainActivity" android:label="Polaris 8.0"
++            android:name=".MainActivity" android:label="Polaris 8.01"
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+             android:exported="true"
+             android:launchMode="singleTask"
+@@ -405,7 +405,7 @@
+         android:grantUriPermissions="true" />
+     
+         <activity android:name="app.polaris.dualaccount.MainActivity"
+-            android:label="Polaris 8.0 · 듀얼 계정" android:exported="false"
++            android:label="Polaris 8.01 · 듀얼 계정" android:exported="false"
+             android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
+         <activity android:name="app.polaris.dualaccount.RepusyLogin" android:process=":repusylogin"
+             android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
+diff --git a/app/src/main/java/com/dd3boh/outertune/MainActivity.kt b/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
+index aa0f498..411ac17 100644
+--- a/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
++++ b/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
+@@ -1414,7 +1414,7 @@ class MainActivity : ComponentActivity() {
+                         snapshotFlow { navBackStackEntry?.destination?.route }
+                             .distinctUntilChanged()
+                             .collectLatest { route ->
+-                                if (route in tabRoutes || route?.startsWith("search/") == true) {
++                                if (route != null) {
+                                     appBarState.contentOffset = 0f
+                                     appBarState.resetHeightOffset()
+                                 }
+@@ -1644,7 +1644,7 @@ class MainActivity : ComponentActivity() {
+ 
+                         LaunchedEffect(updateChoice, pollChoice, newsChoice, usageChoice, lastFmOwed, oobeStatus) {
+                             if (!catchUpDone && oobeStatus >= OOBE_VERSION &&
+-                                catchUpOwed(updateChoice, pollChoice, newsChoice, usageChoice, lastFmOwed)
++                                catchUpOwed(updateChoice, false, false, false, false)
+                             ) {
+                                 catchUpOpen = true
+                             }
+@@ -1989,9 +1989,13 @@ class MainActivity : ComponentActivity() {
+                         // tabs: other than scrolling to the very end of a long list, the only way
+                         // there. The next Back does what it always did.
+                         val polarisRadioTab = navBackStackEntry?.destination?.route == "polaris_radio"
++                        val aaSession801 by AaForeground719.session.collectAsState()
++                        val vpnBarOffset = with(LocalDensity.current) { appBarState.contentOffset.toDp().coerceIn((-44).dp, 0.dp) }
+                         val polarisConnection = playerConnection
+                         val polarisStation by rememberPolarisStation(polarisConnection)
+                         var radioFull by rememberSaveable { mutableStateOf(false) }
++                        var radioScroll801 by remember { mutableStateOf(0) }
++                        LaunchedEffect(radioFull) { if (!radioFull) radioScroll801=0 }
+                         LaunchedEffect(polarisStation) { if (polarisStation == null) radioFull = false }
+                         var contentHasFocus by remember { mutableStateOf(false) }
+                         val selectedTabFocus = remember { FocusRequester() }
+@@ -2410,7 +2414,7 @@ class MainActivity : ComponentActivity() {
+                             Box(
+                                 modifier = Modifier
+                                     .fillMaxSize()
+-                                    .padding(top = if (oobeStatus >= OOBE_VERSION) 44.dp else 0.dp)
++                                    .padding(top = if (oobeStatus >= OOBE_VERSION) 44.dp + vpnBarOffset else 0.dp)
+                                     .then(
+                                         // Not recorded while the glass is still (Saver): no panel reads it then.
+                                         if (navGlass && !glassStill) {
+@@ -2483,19 +2487,25 @@ class MainActivity : ComponentActivity() {
+                                     if (!radioFull) navRail(if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.BottomEnd else Alignment.BottomStart)
+                                 }
+                             }
++                        BackHandler(enabled = polarisRadioTab && !radioFull && !searchActive && polarisStation != null && !playerBottomSheetState.isExpanded && aaSession801 == null) {
++                            if (PolarisRadioSettings801.backExits(this@MainActivity)) {
++                                polarisConnection?.softKillPlayer()
++                                finish()
++                            } else moveTaskToBack(true)
++                        }
+                             bottomSheetMenu()
+                             if (oobeStatus >= OOBE_VERSION && !onSetupWizard) {
+                                 if (polarisStation != null && polarisConnection != null) {
+                                     val radioState by polarisConnection.playbackState.collectAsState()
+                                     if (radioFull) {
+                                         BackHandler { radioFull = false }
+-                                        PolarisRadioFullPlayer(polarisStation!!, polarisConnection) { radioFull = false }
++                                        PolarisRadioFullPlayer(polarisStation!!, polarisConnection, onClose={radioFull=false},onScroll={radioScroll801=it})
+                                     } else if (radioState != androidx.media3.common.Player.STATE_IDLE &&
+                                         radioState != androidx.media3.common.Player.STATE_ENDED) {
+                                         PolarisRadioMini(polarisStation!!, polarisConnection, if (useNavRail) 0.dp else NavigationBarHeight) { radioFull = true }
+                                     }
+                                 }
+-                                PolarisVpnStatus800(polarisConnection)
++                                PolarisVpnStatus800(polarisConnection, if (radioFull) with(LocalDensity.current) { (-radioScroll801).toDp().coerceIn((-44).dp,0.dp) } else if (playerBottomSheetState.isExpanded) 0.dp else vpnBarOffset)
+                             }
+ 
+ 
+diff --git a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
+index fb23958..b556891 100644
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
+@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Button
+ import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.rounded.Favorite
+-import androidx.compose.material.icons.rounded.FavoriteBorder
+ import androidx.compose.material3.IconButton
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+@@ -52,6 +50,7 @@ import com.dd3boh.outertune.R
+ import com.dd3boh.outertune.playback.PlayerConnection
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.collect
+ import kotlinx.coroutines.withContext
+ 
+ /**
+@@ -66,6 +65,7 @@ fun PolarisRadioFullPlayer(
+     stationId: String,
+     playerConnection: PlayerConnection,
+     onClose: () -> Unit,
++    onScroll: (Int) -> Unit = {},
+ ) {
+     val context = LocalContext.current
+     val station = RadioCatalog.find(stationId)
+@@ -77,7 +77,6 @@ fun PolarisRadioFullPlayer(
+     val playbackState by playerConnection.playbackState.collectAsStateWithLifecycle()
+     var programme by remember(stationId) { mutableStateOf("LIVE RADIO") }
+     var programTime by remember(stationId) { mutableStateOf("") }
+-    val favorites by rememberRadioFavorites800(context)
+ 
+     LaunchedEffect(stationId) {
+         val cached = CurrentProgramResolver.cached(context, stationId)
+@@ -93,6 +92,8 @@ fun PolarisRadioFullPlayer(
+         }
+     }
+ 
++    val scrollState = rememberScrollState()
++    LaunchedEffect(scrollState) { androidx.compose.runtime.snapshotFlow { scrollState.value }.collect { onScroll(it) } }
+     val colors = MaterialTheme.colorScheme
+     Box(
+         modifier = Modifier
+@@ -104,7 +105,7 @@ fun PolarisRadioFullPlayer(
+             verticalArrangement = Arrangement.Top,
+             modifier = Modifier
+                 .fillMaxSize()
+-                .verticalScroll(rememberScrollState())
++                .verticalScroll(scrollState)
+                 .statusBarsPadding().padding(top = 44.dp).padding(horizontal = 24.dp, vertical = 24.dp),
+         ) {
+             Row(
+@@ -125,9 +126,6 @@ fun PolarisRadioFullPlayer(
+                     )
+                 }
+                 Row(verticalAlignment=Alignment.CenterVertically) {
+-                    IconButton(onClick={PolarisRadioUi800.toggle(context,stationId)}) {
+-                        Icon(if(stationId in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,"자주듣는채널")
+-                    }
+                     TextButton(onClick = onClose) { Text("닫기") }
+                 }
+             }
+@@ -138,7 +136,7 @@ fun PolarisRadioFullPlayer(
+                 shape = RoundedCornerShape(28.dp),
+                 color = colors.surfaceContainer,
+                 shadowElevation = 8.dp,
+-                modifier = Modifier.widthIn(max = 196.dp).fillMaxWidth().aspectRatio(1f),
++                modifier = Modifier.widthIn(max = 148.dp).fillMaxWidth().aspectRatio(1f),
+             ) {
+                 Image(
+                     bitmap = stationArt,
+@@ -148,7 +146,7 @@ fun PolarisRadioFullPlayer(
+                 )
+             }
+ 
+-            Spacer(modifier = Modifier.height(28.dp))
++            Spacer(modifier = Modifier.height(14.dp))
+ 
+             Text(
+                 text = programme,
+@@ -227,7 +225,8 @@ fun PolarisRadioFullPlayer(
+                 color = colors.onSurfaceVariant,
+                 textAlign = TextAlign.Center,
+             )
+-            Spacer(modifier = Modifier.height(100.dp))
++            PolarisLiveRadioPanel801(stationId)
++            Spacer(modifier = Modifier.height(24.dp))
+         }
+     }
+ }
+diff --git a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioLiveFeed801.java b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioLiveFeed801.java
+new file mode 100644
+index 0000000..ab76fed
+--- /dev/null
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioLiveFeed801.java
+@@ -0,0 +1,346 @@
++package com.dd3boh.outertune.polaris;
++
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++import org.json.*;
++import java.net.*;
++import java.io.*;
++import java.text.*;
++import java.util.*;
++import java.util.concurrent.*;
++
++/** Original Polaris 0.68 KBS/MBC reader, separated from its Activity.
++ * No background feed outside the visible radio player; all I/O uses the protected radio route. */
++public final class PolarisRadioLiveFeed801 implements AutoCloseable {
++    public interface Listener {
++        void onSong(String text);
++        void onMessages(List<String> messages);
++        void onStatus(String text);
++    }
++    private final Listener listener;
++    private static final int SONG=1, COMMENTS=2, STATUS=3, PROGRAM=4;
++    private static final String TAG="PolarisRadioAPI";
++    private static final String KBS="https://kong2017.kbs.co.kr";
++    private static final String MBC="https://miniapi.imbc.com";
++    private final Handler ui=new Handler(Looper.getMainLooper());
++    private ScheduledExecutorService jobs;
++    private volatile int generation=0;
++    private final String id;
++    private String lastKbsSong="";
++    private long lastKbsSongStart=-1,lastKbsSongUntil=-1;
++    private String currentRoom="",currentBid="",currentGid="";
++    private long scheduleAt=0,seq=-1,nextKbsSchedule=0,keyRetryAt=0;
++    private String webKey="",etag="";
++    private final LinkedHashMap<String,String> messages=new LinkedHashMap<>();
++    private final TimeZone korea=TimeZone.getTimeZone("Asia/Seoul");
++
++    public PolarisRadioLiveFeed801(String id, Listener listener) {
++        if (!"kr1".equals(id) && !"kr2".equals(id)) throw new IllegalArgumentException("Unsupported station");
++        this.id=id;
++        this.listener=listener;
++    }
++    public synchronized void start(){
++        if(jobs!=null)return;
++        final int g=++generation;
++        jobs=Executors.newScheduledThreadPool(2);
++        jobs.scheduleWithFixedDelay(()->pollSong(g),0,10,TimeUnit.SECONDS);
++        jobs.scheduleWithFixedDelay(()->pollChat(g),0,"kr1".equals(id)?5:10,TimeUnit.SECONDS);
++    }
++    @Override public synchronized void close(){
++        generation++;
++        if(jobs!=null){jobs.shutdownNow();jobs=null;}
++        ui.removeCallbacksAndMessages(null);
++    }
++    private void show(int g,int field,String value){
++        ui.post(()->{
++            if(g!=generation)return;
++            if(field==SONG) listener.onSong(value);
++            else if(field==STATUS) listener.onStatus(value);
++            else if(field==COMMENTS) listener.onMessages(Collections.emptyList());
++        });
++    }
++    private void showChat(int g,List<String> lines){
++        final List<String> copy=Collections.unmodifiableList(new ArrayList<>(lines));
++        ui.post(()->{if(g==generation)listener.onMessages(copy);});
++    }
++    private String get(String url,String name)throws Exception{
++        HttpURLConnection c=PolarisRadioNetwork.openConnection(new URL(url));
++        c.setConnectTimeout(6000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);
++        c.setRequestProperty("Accept","application/json");c.setUseCaches(false);
++        try{
++            int code=c.getResponseCode();
++            Log.i(TAG,name+" HTTP "+code);
++            if(code!=200)throw new IOException("HTTP "+code);
++            try(InputStream in=c.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()){
++                byte[] buf=new byte[8192];int n;
++                while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>4000000)throw new IOException("response too large");}
++                String s=out.toString("UTF-8").trim();
++                if(s.startsWith("[" )||s.startsWith("{"))return s;
++                throw new IOException("JSON 응답 아님");
++            }
++        }finally{c.disconnect();}
++    }
++    private String fmt(String pattern,Date d){
++        SimpleDateFormat f=new SimpleDateFormat(pattern,Locale.US);f.setTimeZone(korea);return f.format(d);
++    }
++    private long parseDate(String s,String pattern){
++        try{SimpleDateFormat f=new SimpleDateFormat(pattern,Locale.US);f.setTimeZone(korea);f.setLenient(false);return f.parse(s).getTime();}
++        catch(Exception e){return -1;}
++    }
++    private String channel(){return "kr2".equals(id)?"FM4U":"STFM";}
++    private static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
++    private static String field(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
++    // Exact text mapping from the KBS PC liveChat.js client.
++    private static final String[] KBS_EMOTICONS={
++        "(뽀뽀)", "(식사)", "(비웃음)", "(설렘)", "(댄스)", "(NO)", "(OK)", "(좌절)", "(큰웃음)", "(애정)",
++        "(응원)", "(졸림)", "(기대)", "(분노)", "(인사)", "(공포)", "(잠)", "(눈물)", "(대성통곡)", "(슬픔)",
++        "(굿)", "(난감)", "(결심)", "(귀찮음)", "(심심)", "(놀람)", "(사과)", "(당황)", "(부끄러움)", "(어질어질)",
++        "(배고픔)", "(신나)", "(화남)", "(기쁨)", "(황당)", "(궁금)", "(음악감상)", "(반함)", "(짜증)", "(삐짐)",
++        "(생일축하)", "(식사)", "(일하는모습)", "(행복)", "(신남)", "(출근중)", "(운동)", "(기쁨)", "(신남)", "(더움)",
++        "(휴식)", "(열남)", "(잠)", "(기대)", "(공포)", "(태풍)", "(간식)", "(어이없음)", "(즐거움)", "(즐거움)",
++        "(놀람)", "(의심)", "(영화관람)", "(열심)", "(부듯)", "(가는중)", "(꽃구경)", "(인사)", "(공격)", "(웃음)",
++        "(질주)", "(아픔)", "(즐거움)", "(외로움)", "(추움)", "(취미생활)", "(행복)", "(선물)", "(티타임)", "(뒤뚱뒤뚱)"
++    };
++    private static String kbsChatBody(JSONObject o){
++        String msg=field(o,"msg");
++        String code=field(o,"emoticon").trim();
++        String label="";
++        if(!code.isEmpty()&&!"null".equalsIgnoreCase(code)){
++            if(code.matches("[a-h][0-9]")){
++                label=KBS_EMOTICONS[(code.charAt(0)-'a')*10+code.charAt(1)-'0'];
++            }else{
++                label="(이모티콘: "+code+")";
++            }
++        }
++        if(msg.trim().isEmpty())return label.isEmpty()?"(내용 없음)":label;
++        return label.isEmpty()?msg:label+" "+msg;
++    }
++    private void pollSong(int g){
++        if(g!=generation)return;
++        try{
++            String value="";
++            if("kr1".equals(id)){
++                JSONObject r=new JSONObject(get(KBS+"/api/mobile/melon_song_list?channel_code=25","KBS song"));
++                JSONArray a=r.getJSONArray("items");Log.i(TAG,"KBS song items="+a.length());
++                long newest=-1,now=System.currentTimeMillis(),validUntil=-1;
++                for(int i=0;i<a.length();i++){
++                    JSONObject o=a.optJSONObject(i);if(o==null)continue;
++                    String title=field(o,"song_title").trim(),artist=field(o,"artist").trim();
++                    String stamp=field(o,"timestamp");
++                    long ts=parseSongTime(stamp);
++                    if(ts<=0)ts=parseSongTime(field(o,"lastupdatetime"));
++                    long duration=o.optLong("duration",0);
++                    long playtime=o.optLong("playtime",0);
++                    long seconds=duration>0?duration:playtime;
++                    if(seconds>3600&&seconds<=3600000)seconds/=1000;
++                    if(seconds<=0||seconds>3600)seconds=240;
++                    long end=ts+seconds*1000L;
++                    boolean valid=ts>0&&ts<=now+60000&&now<=end+60000&&!title.isEmpty();
++                    Log.i(TAG,"KBS song time="+stamp+" duration="+duration+" playtime="+playtime+" ageSec="+((now-ts)/1000)+" accepted="+valid);
++                    if(valid&&ts>=newest){
++                        newest=ts;validUntil=end+60000;
++                        value=artist.isEmpty()?title:title+" – "+artist;
++                    }
++                }
++                if(g!=generation)return;
++                if(!value.isEmpty()){
++                    lastKbsSong=value;lastKbsSongStart=newest;lastKbsSongUntil=validUntil;
++                }else if(now<=lastKbsSongUntil&&!lastKbsSong.isEmpty()){
++                    value=lastKbsSong;
++                }
++            }else{
++                JSONArray a=new JSONArray(get(MBC+"/music/somItem","MBC song"));
++                Log.i(TAG,"MBC song items="+a.length());
++                for(int i=0;i<a.length();i++){
++                    JSONObject o=a.optJSONObject(i);if(o!=null&&channel().equalsIgnoreCase(field(o,"Channel"))){value=field(o,"SomItem");break;}
++                }
++            }
++            show(g,SONG,value.trim().isEmpty()?"현재 곡 정보 없음":value);
++        }catch(Exception e){Log.w(TAG,id+" song "+e.getClass().getSimpleName()+": "+e.getMessage());show(g,SONG,"곡 정보 조회 실패");}
++    }
++    private long parseSongTime(String value){
++        String s=value==null?"":value.trim();
++        if(s.matches("\\d{14}"))return parseDate(s,"yyyyMMddHHmmss");
++        if(s.matches("\\d{8} \\d{6}"))return parseDate(s,"yyyyMMdd HHmmss");
++        if(s.matches("\\d{13}"))try{return Long.parseLong(s);}catch(Exception ignored){}
++        if(s.matches("\\d{10}"))try{return Long.parseLong(s)*1000L;}catch(Exception ignored){}
++        if(s.length()>=19){
++            String t=s.substring(0,19).replace('T',' ');
++            return parseDate(t,"yyyy-MM-dd HH:mm:ss");
++        }
++        return -1;
++    }
++    private long scheduleTime(String day,String time){
++        if(day.length()!=8||time.length()<6)return -1;
++        try{
++            int h=Integer.parseInt(time.substring(0,2));
++            int m=Integer.parseInt(time.substring(2,4)),s=Integer.parseInt(time.substring(4,6));
++            long base=parseDate(day,"yyyyMMdd");
++            if(base<0||h<0||h>47||m<0||m>59||s<0||s>59)return -1;
++            return base+1000L*(h*3600+m*60+s);
++        }catch(Exception e){return -1;}
++    }
++    private String shortTime(String s){
++        if(s.matches("\\d{8} \\d{6}"))return s.substring(9,11)+":"+s.substring(11,13)+":"+s.substring(13,15);
++        if(s.length()>=19&&s.charAt(10)==' ')return s.substring(11,19);
++        if(s.length()>=19&&s.charAt(10)=='T')return s.substring(11,19);
++        return s;
++    }
++    private String fetchText(String url)throws Exception{
++        HttpURLConnection c=PolarisRadioNetwork.openConnection(new URL(url));
++        c.setConnectTimeout(6000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);
++        c.setRequestProperty("Accept","*/*");
++        try{
++            if(c.getResponseCode()!=200)throw new IOException("KBS 웹 설정 조회 실패");
++            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
++                byte[] buf=new byte[8192];int n;
++                while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>4000000)throw new IOException("웹 설정 크기 초과");}
++                return out.toString("UTF-8");
++            }
++        }finally{c.disconnect();}
++    }
++    // The public browser client publishes its app identifier in its JavaScript.
++    // Resolve it at runtime rather than storing a third-party key in the repository.
++    private String getWebKey()throws Exception{
++        if(!webKey.isEmpty())return webKey;
++        long now=System.currentTimeMillis();
++        if(now<keyRetryAt)throw new IOException("KBS 웹 설정 재시도 대기");
++        keyRetryAt=now+60000;
++        String js=null;
++        try{
++            String page="https://onair.kbs.co.kr/?ch_code=25&ch_type=radioList&chat=on";
++            org.jsoup.nodes.Document doc=org.jsoup.Jsoup.parse(fetchText(page),page);
++            for(org.jsoup.nodes.Element script:doc.select("script[src]")){
++                String u=script.absUrl("src");
++                URL url=new URL(u);
++                String host=url.getHost();
++                if("https".equals(url.getProtocol())&&("static.kbs.co.kr".equals(host)||"onair.kbs.co.kr".equals(host))&&url.getPath().endsWith("/liveChat.js")){
++                    js=fetchText(u);break;
++                }
++            }
++        }catch(Exception ignored){}
++        if(js==null)js=fetchText("https://static.kbs.co.kr/contents/20261118094618/resources/onair/js/liveChat.js");
++        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("API_KEY\\s*:\\s*['\"]([A-Fa-f0-9]{64})['\"]").matcher(js);
++        if(!matcher.find())throw new IOException("KBS 공개 웹 설정 형식 변경");
++        webKey=matcher.group(1);return webKey;
++    }
++    private JSONObject fetchKbsChat()throws Exception{
++        String key=getWebKey();
++        HttpURLConnection c=PolarisRadioNetwork.openConnection(new URL("https://interact.static.kbs.co.kr/chatweb?room_code="+enc(currentRoom)+"&seq="+seq+"&count=30"));
++        c.setConnectTimeout(6000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
++        c.setRequestProperty("Accept","application/json");c.setRequestProperty("webauthkey",key);
++        if(!etag.isEmpty())c.setRequestProperty("If-None-Match",etag);
++        try{
++            int code=c.getResponseCode();Log.i(TAG,"KBS chat HTTP "+code);
++            if(code==304)return null;
++            if(code!=200)throw new IOException("HTTP "+code);
++            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
++                byte[] buf=new byte[8192];int n;
++                while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>4000000)throw new IOException("response too large");}
++                JSONObject r=new JSONObject(out.toString("UTF-8"));
++                if("0".equals(field(r,"result"))){
++                    String tag=c.getHeaderField("etag");etag=tag==null?"":tag;
++                }
++                return r;
++            }
++        }finally{c.disconnect();}
++    }
++    private int minutes(String s){
++        if(s==null||s.length()<4)return -1;
++        try{return Integer.parseInt(s.substring(0,2))*60+Integer.parseInt(s.substring(2,4));}catch(Exception e){return -1;}
++    }
++    private boolean within(int n,int a,int b){return a>=0&&b>=0&&a!=b&&(a<b?n>=a&&n<b:n>=a||n<b);}
++    private void refreshSchedule(int g)throws Exception{
++        if("kr1".equals(id)?System.currentTimeMillis()<nextKbsSchedule:System.currentTimeMillis()-scheduleAt<45000)return;
++        Date now=new Date();Calendar cal=Calendar.getInstance(korea);
++        int minute=cal.get(Calendar.HOUR_OF_DAY)*60+cal.get(Calendar.MINUTE);
++        JSONObject chosen=null;
++        if("kr1".equals(id)){
++            nextKbsSchedule=System.currentTimeMillis()+15000;
++            JSONArray groups=new JSONArray(get("https://static.api.kbs.co.kr/mediafactory/v1/schedule/onair_now?local_station_code=00&channel_code=25","KBS schedule"));
++            long nowMs=now.getTime(), chosenEnd=0;
++            for(int j=0;j<groups.length();j++){
++                JSONObject group=groups.optJSONObject(j);
++                if(group==null||!"25".equals(field(group,"channel_code")))continue;
++                JSONArray a=group.optJSONArray("schedules");if(a==null)continue;
++                for(int i=0;i<a.length();i++){
++                    JSONObject o=a.optJSONObject(i);if(o==null)continue;
++                    String date=field(o,"service_date");
++                    if(date.isEmpty())date=field(o,"program_planned_date");
++                    JSONObject running=o.optJSONObject("running");
++                    String st=running==null?field(o,"service_start_time"):field(running,"start_time");
++                    String en=running==null?field(o,"service_end_time"):field(running,"end_time");
++                    if(st.isEmpty())st=field(o,"service_start_time");
++                    if(en.isEmpty())en=field(o,"service_end_time");
++                    long begin=scheduleTime(date,st), finish=scheduleTime(date,en);
++                    if(begin>0&&finish>0&&finish<=begin)finish+=86400000L;
++                    if(begin>0&&begin<=nowMs&&finish>nowMs){chosen=o;chosenEnd=finish;break;}
++                }
++                if(chosen!=null)break;
++            }
++            if(g!=generation)return;
++            String room=chosen==null?"":field(chosen,"parent_code");
++            if(chosen!=null&&room.isEmpty())room="25_etc";
++            if(!room.equals(currentRoom)){messages.clear();seq=-1;etag="";currentRoom=room;show(g,COMMENTS,"");}
++            nextKbsSchedule=chosen==null?nowMs+15000:Math.min(nowMs+45000,chosenEnd);
++            show(g,PROGRAM,chosen==null?"현재 프로그램 확인 불가":field(chosen,"program_title"));
++        }else{
++            JSONArray a=new JSONArray(get(MBC+"/schedule/scheduleList","MBC schedule"));
++            String[] days={"일","월","화","수","목","금","토"};
++            int today=cal.get(Calendar.DAY_OF_WEEK)-1;
++            for(int i=0;i<a.length();i++){
++                JSONObject o=a.optJSONObject(i);if(o==null||!channel().equalsIgnoreCase(field(o,"Channel")))continue;
++                int start=minutes(field(o,"StartTime")),end=minutes(field(o,"EndTime"));
++                if(!within(minute,start,end))continue;
++                int d=(start>end&&minute<end)?(today+6)%7:today;
++                if(!field(o,"LiveDays").contains(days[d]))continue;
++                chosen=o;break;
++            }
++            String bid=chosen==null?"":field(chosen,"BroadCastID"),gid=chosen==null?"":field(chosen,"ProgramGroupID");
++            if(!bid.equals(currentBid)||!gid.equals(currentGid)){messages.clear();show(g,COMMENTS,"");currentBid=bid;currentGid=gid;}
++            show(g,PROGRAM,chosen==null?"현재 프로그램 확인 불가":field(chosen,"ProgramTitle"));
++        }
++        scheduleAt=System.currentTimeMillis();
++    }
++    private void pollChat(int g){
++        if(g!=generation)return;
++        try{
++            refreshSchedule(g);
++            if("kr1".equals(id)){
++                if(currentRoom.isEmpty())throw new IOException("채팅방 없음");
++                JSONObject r=fetchKbsChat();
++                if(g!=generation)return;
++                if(r!=null){
++                    if(!"0".equals(field(r,"result"))){
++                        webKey="";etag="";throw new IOException("KBS 채팅 인증 또는 조회 실패");
++                    }
++                    if(!currentRoom.equals(field(r,"room_code")))throw new IOException("채팅방 불일치");
++                    JSONArray a=r.getJSONArray("list");
++                    for(int i=0;i<a.length();i++){
++                        JSONObject o=a.getJSONObject(i);
++                        String name="0".equals(field(o,"s_flag"))?field(o,"user_id"):field(o,"user_name");
++                        messages.put(field(o,"seq"),name+"  "+shortTime(field(o,"date_created"))+"\n"+kbsChatBody(o));
++                    }
++                    seq=r.optLong("nextSeq",seq);Log.i(TAG,"KBS chat count="+a.length());
++                }
++            }else{
++                if(currentBid.isEmpty()||currentGid.isEmpty())throw new IOException("프로그램 ID 없음");
++                JSONObject r=new JSONObject(get(MBC+"/minimsg/msgList?bid="+enc(currentBid)+"&gid="+enc(currentGid)+"&page=1&pagesize=20","MBC chat"));
++                JSONArray a=r.getJSONArray("MsgList");
++                String today=fmt("yyyy-MM-dd",new Date());
++                for(int i=a.length()-1;i>=0;i--){
++                    JSONObject o=a.getJSONObject(i);
++                    if(!field(o,"RegDate").startsWith(today))continue;
++                    messages.put(field(o,"SeqID"),field(o,"UserNm")+"  "+shortTime(field(o,"RegDate"))+"\n"+field(o,"Comment"));
++                }
++                Log.i(TAG,"MBC chat received="+a.length()+" today="+messages.size());
++            }
++            while(messages.size()>80)messages.remove(messages.keySet().iterator().next());
++            ArrayList<String> lines=new ArrayList<>(messages.values());
++            showChat(g,lines);
++            show(g,STATUS,"갱신 "+fmt("HH:mm:ss",new Date())+" · "+messages.size()+"개");
++        }catch(Exception e){Log.w(TAG,id+" chat "+e.getClass().getSimpleName()+": "+e.getMessage());show(g,STATUS,"메시지 조회 실패 · 재시도 중");}
++    }
++}
++
+diff --git a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
+index 2b70d12..3f13e87 100644
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
+@@ -1,7 +1,6 @@
+ package com.dd3boh.outertune.polaris
+ 
+ import android.content.Context
+-import android.content.SharedPreferences
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.*
+@@ -10,8 +9,6 @@ import androidx.compose.foundation.lazy.LazyRow
+ import androidx.compose.foundation.lazy.items
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.rounded.Favorite
+-import androidx.compose.material.icons.rounded.FavoriteBorder
+ import androidx.compose.material3.*
+ import androidx.compose.runtime.*
+ import androidx.compose.ui.Alignment
+@@ -27,27 +24,6 @@ import kotlinx.coroutines.*
+ 
+ internal object PolarisRadioUi800 {
+     fun prefs(context: Context) = context.getSharedPreferences("polaris_radio_ui_800", Context.MODE_PRIVATE)
+-    fun favorites(context: Context): Set<String> =
+-        prefs(context).getStringSet("favorites", emptySet()).orEmpty().filter { RadioCatalog.find(it) != null }.toSet()
+-    fun toggle(context: Context, id: String) {
+-        if (RadioCatalog.find(id) == null) return
+-        val set = favorites(context).toMutableSet()
+-        if (!set.add(id)) set.remove(id)
+-        prefs(context).edit().putStringSet("favorites",set).apply()
+-    }
+-}
+-@Composable
+-internal fun rememberRadioFavorites800(context: Context): State<Set<String>> {
+-    val state = remember { mutableStateOf(PolarisRadioUi800.favorites(context)) }
+-    DisposableEffect(context) {
+-        val prefs = PolarisRadioUi800.prefs(context)
+-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+-            if (key == "favorites") state.value = PolarisRadioUi800.favorites(context)
+-        }
+-        prefs.registerOnSharedPreferenceChangeListener(listener)
+-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+-    }
+-    return state
+ }
+ 
+ @Composable
+@@ -56,8 +32,6 @@ fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+     val connection = LocalPlayerConnection.current
+     val prefs = remember { PolarisRadioUi800.prefs(context) }
+     val scope = rememberCoroutineScope()
+-    val favorites by rememberRadioFavorites800(context)
+-    var favoriteTab by remember { mutableStateOf(prefs.getBoolean("favorite_tab",false)) }
+     var region by remember { mutableStateOf(prefs.getString("region","KR") ?: "KR") }
+     var recent by remember { mutableStateOf(Polaris613Nav.recent(context)) }
+     var captions by remember { mutableStateOf(emptyMap<String,String>()) }
+@@ -100,20 +74,12 @@ fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+             }
+         }
+     }
+-    val stations = RadioCatalog.stations.filter { if (favoriteTab) it.id in favorites else it.region == region }
++    val stations = RadioCatalog.stations.filter { it.region == region }
+     LazyColumn(
+         modifier = Modifier.fillMaxSize().statusBarsPadding(),
+         contentPadding = PaddingValues(start=16.dp,end=16.dp,top=8.dp,bottom=if(current!=null) 172.dp else 88.dp),
+         verticalArrangement = Arrangement.spacedBy(10.dp),
+     ) {
+-        item {
+-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+-                listOf(false to "방송채널",true to "자주듣는채널").forEach { (value,label) ->
+-                    FilterChip(selected=favoriteTab==value,onClick={favoriteTab=value;prefs.edit().putBoolean("favorite_tab",value).apply()},
+-                        label={Text(label)},modifier=Modifier.weight(1f))
+-                }
+-            }
+-        }
+         if (recent.isNotEmpty()) {
+             item { Text("최근방송국",style=MaterialTheme.typography.titleMedium) }
+             item {
+@@ -128,7 +94,10 @@ fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+                 }
+             }
+         }
+-        if (!favoriteTab) item {
++        item {
++            Text("방송채널",style=MaterialTheme.typography.titleMedium)
++        }
++        item {
+             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                 listOf("KR" to "국내","LA" to "LA","SF" to "SF","NY" to "NY").forEach { (value,label) ->
+                     FilterChip(selected=region==value,onClick={region=value;prefs.edit().putString("region",value).apply()},label={Text(label)},modifier=Modifier.weight(1f))
+@@ -136,7 +105,6 @@ fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+             }
+         }
+         error?.let { message -> item { Text(message,color=MaterialTheme.colorScheme.error) } }
+-        if (stations.isEmpty()) item { Text("자주 듣는 방송의 하트를 눌러 추가하세요.",style=MaterialTheme.typography.bodyMedium) }
+         items(stations,key={it.id}) { station ->
+             val id = station.id
+             val selected = current == id
+@@ -147,9 +115,6 @@ fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+                         Text(station.title,style=MaterialTheme.typography.titleMedium)
+                         Text(captions[id].orEmpty().ifBlank { "LIVE RADIO" },style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2)
+                     }
+-                    IconButton(onClick={PolarisRadioUi800.toggle(context,id)}) {
+-                        Icon(if(id in favorites)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,"자주듣는채널",tint=if(id in favorites)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+-                    }
+                 }
+             }
+         }
+diff --git a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioSettings801.kt b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioSettings801.kt
+new file mode 100644
+index 0000000..92aa5f0
+--- /dev/null
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioSettings801.kt
+@@ -0,0 +1,161 @@
++package com.dd3boh.outertune.polaris
++
++import android.content.Context
++import android.content.Intent
++import android.widget.Toast
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.AccountCircle
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.repeatOnLifecycle
++import androidx.navigation.NavController
++import app.polaris.dualaccount.AccountStore
++import app.polaris.dualaccount.Slot
++import app.polaris.dualaccount.LoginRoute
++import app.polaris.dualaccount.RepusyLogin
++import app.polaris.dualaccount.ParanLogin
++import com.dd3boh.outertune.R
++import com.dd3boh.outertune.ui.component.ColumnWithContentPadding
++import com.dd3boh.outertune.ui.component.FloatingTopBar
++import com.dd3boh.outertune.ui.component.PreferenceEntry
++import com.dd3boh.outertune.ui.component.SwitchPreference
++import kotlinx.coroutines.awaitCancellation
++
++object PolarisRadioSettings801 {
++    private fun prefs(context: Context) = context.getSharedPreferences("polaris_radio_settings", Context.MODE_PRIVATE)
++    fun reversed(context: Context) = prefs(context).getBoolean("reverse_chat_order", false)
++    fun backExits(context: Context) = prefs(context).getBoolean("back_exits_app", false)
++    fun setReversed(context: Context, value:Boolean) = prefs(context).edit().putBoolean("reverse_chat_order",value).apply()
++    fun setBackExits(context: Context, value:Boolean) = prefs(context).edit().putBoolean("back_exits_app",value).apply()
++}
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun PolarisRadioSettingsScreen801(navController: NavController) {
++    val ctx = LocalContext.current
++    var reversed by remember { mutableStateOf(PolarisRadioSettings801.reversed(ctx)) }
++    var exits by remember { mutableStateOf(PolarisRadioSettings801.backExits(ctx)) }
++    ColumnWithContentPadding(modifier=Modifier.fillMaxHeight(), columnModifier=Modifier.padding(horizontal=16.dp)) {
++        ElevatedCard(Modifier.fillMaxWidth()) {
++            SwitchPreference(title={Text(stringResource(R.string.polaris_reverse_messages))},
++                description="최신 청취자 메시지를 위에 표시합니다.",checked=reversed,
++                onCheckedChange={ reversed=it; PolarisRadioSettings801.setReversed(ctx,it) })
++            SwitchPreference(title={Text(stringResource(R.string.polaris_back_exits))},
++                description="라디오 목록에서 뒤로가기 시 재생 종료. 해제하면 재생을 유지합니다.",checked=exits,
++                onCheckedChange={ exits=it; PolarisRadioSettings801.setBackExits(ctx,it) })
++        }
++    }
++    FloatingTopBar(title=stringResource(R.string.polaris_radio_settings),navController=navController)
++}
++
++@Composable
++fun PolarisProfileSettings801() {
++    val ctx = LocalContext.current
++    var selecting by remember { mutableStateOf(false) }
++    PreferenceEntry(
++        title={ Text(stringResource(R.string.polaris_profile_switch)) },
++        description="yoon / hyo 계정 내부의 YouTube 채널 변경",
++        icon={ Icon(Icons.Rounded.AccountCircle,null) },
++        onClick={ selecting=true },
++    )
++    if(selecting) AlertDialog(
++        onDismissRequest={selecting=false},
++        title={Text(stringResource(R.string.polaris_profile_switch))},
++        text={
++            Column {
++                Slot.entries.forEach { slot ->
++                    TextButton(onClick={
++                        selecting=false
++                        val activity=if(slot==Slot.REPUSY) RepusyLogin::class.java else ParanLogin::class.java
++                        if(AccountStore.read(ctx,slot)==null) {
++                            Toast.makeText(ctx,"먼저 해당 계정에 로그인하세요.",Toast.LENGTH_SHORT).show()
++                        } else ctx.startActivity(Intent(ctx,activity).putExtra(LoginRoute.CHANNEL_MODE,true))
++                    }) { Text(if(slot==Slot.REPUSY) "yoon" else "hyo") }
++                }
++            }
++        },
++        confirmButton={TextButton(onClick={selecting=false}) { Text(stringResource(android.R.string.cancel)) }}
++    )
++}
++
++/** Reader lifetime is scoped to a selected, visible radio player. It never prefetches other feeds. */
++@Composable
++fun PolarisLiveRadioPanel801(stationId: String) {
++    val ctx=LocalContext.current
++    if(stationId !in setOf("kr1","kr2")) {
++        Text(stringResource(R.string.polaris_radio_unavailable),style=MaterialTheme.typography.bodySmall,
++            color=MaterialTheme.colorScheme.onSurfaceVariant)
++        return
++    }
++    val owner=LocalLifecycleOwner.current
++    var song by remember(stationId){mutableStateOf("현재 재생곡 확인 중")}
++    var messages by remember(stationId){mutableStateOf(emptyList<String>())}
++    var status by remember(stationId){mutableStateOf("연결 확인 중")}
++    val reversed=PolarisRadioSettings801.reversed(ctx)
++    val listState=rememberLazyListState()
++    LaunchedEffect(stationId,owner) {
++        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
++            val feed=PolarisRadioLiveFeed801(stationId,object:PolarisRadioLiveFeed801.Listener {
++                override fun onSong(text:String){song=text}
++                override fun onMessages(lines: List<String>){messages=lines}
++                override fun onStatus(text:String){status=text}
++            })
++            try { feed.start(); awaitCancellation() } finally { feed.close() }
++        }
++    }
++    val shown=if(reversed) messages.asReversed() else messages
++    var lastCount by remember(stationId){mutableIntStateOf(0)}
++    LaunchedEffect(shown,reversed) {
++        // Follow only when at the latest edge. A reader browsing older messages stays put.
++        val nearLatest=if(reversed) listState.firstVisibleItemIndex<=1
++            else lastCount==0 || listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let{it>=lastCount-2}==true
++        if(shown.isNotEmpty() && nearLatest) listState.scrollToItem(if(reversed)0 else shown.lastIndex)
++        lastCount=shown.size
++    }
++    ElevatedCard(Modifier.fillMaxWidth()) {
++        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
++            Text(stringResource(R.string.polaris_radio_song),style=MaterialTheme.typography.labelMedium,
++                color=MaterialTheme.colorScheme.primary)
++            Text(song,style=MaterialTheme.typography.titleMedium)
++            HorizontalDivider()
++            Text(stringResource(R.string.polaris_radio_messages),style=MaterialTheme.typography.titleMedium)
++            Text(status,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
++            if(shown.isEmpty()) Text("표시할 메시지가 없습니다.",style=MaterialTheme.typography.bodySmall)
++            else LazyColumn(state=listState,modifier=Modifier.fillMaxWidth().heightIn(max=280.dp),
++                verticalArrangement=Arrangement.spacedBy(8.dp)){
++                items(shown) { line ->
++                    Column {
++                        Text(line.substringBefore('\n'),style=MaterialTheme.typography.labelMedium,
++                            color=MaterialTheme.colorScheme.onSurfaceVariant)
++                        Text(line.substringAfter('\n',line),style=MaterialTheme.typography.bodyMedium)
++                    }
++                }
++            }
++        }
++    }
++}
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun PolarisNetworkSettings801(navController: NavController) {
++    val ctx=LocalContext.current
++    val colors=MaterialTheme.colorScheme
++    ColumnWithContentPadding(modifier=Modifier.fillMaxHeight(),columnModifier=Modifier.padding(horizontal=16.dp)) {
++        ElevatedCard(Modifier.fillMaxWidth()){
++            PreferenceEntry(title={Text("Windscribe VPN")},onClick={ctx.startActivity(PolarisVpnActivity.themedIntent(ctx,colors))})
++            PreferenceEntry(title={Text("Android Auto")},description="AA 자동 실행 권한 설정",onClick={AaForeground719.openPermission(ctx)})
++        }
++    }
++    FloatingTopBar(title=stringResource(R.string.polaris_network_settings),navController=navController)
++}
+diff --git a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
+index 669519c..a86a602 100644
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
+@@ -11,6 +11,8 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.rounded.SwapHoriz
+ import androidx.compose.material.icons.rounded.Refresh
++import androidx.compose.material.icons.rounded.ArrowForward
++import androidx.compose.material.icons.rounded.Close
+ import com.windscribe.vpn.backend.VPNState
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.Dispatchers
+@@ -53,7 +55,7 @@ private suspend fun country800(factory: Call.Factory, ip: String): String = with
+ }
+ 
+ @Composable
+-fun PolarisVpnStatus800(connection: PlayerConnection?) {
++fun PolarisVpnStatus800(connection: PlayerConnection?, barOffset: Dp = 0.dp) {
+     val context = LocalContext.current
+     val core = com.windscribe.vpn.Windscribe.appContext
+     val factories by PolarisRouteIpProbe.factories.collectAsState()
+@@ -118,16 +120,16 @@ fun PolarisVpnStatus800(connection: PlayerConnection?) {
+                 Text(stringResource(R.string.polaris_vpn_failed),Modifier.padding(horizontal=18.dp,vertical=8.dp),color=color,style=MaterialTheme.typography.titleLarge)
+             }
+         }
+-        Surface(
+-            modifier=Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
++        if (barOffset > (-44).dp) Surface(
++            modifier=Modifier.align(Alignment.TopCenter).offset(y=barOffset).fillMaxWidth().statusBarsPadding()
+                 .padding(horizontal=8.dp,vertical=4.dp).height(36.dp)
+                 .clickable { refreshing=true; refresh++; connection?.service?.manualVpnRefresh715() },
+             color=color.copy(alpha=.10f), shape=RoundedCornerShape(18.dp)
+         ) {
+             Row(Modifier.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+-                Text("VPN",color=color,fontSize=11.sp)
++                Text(when { failed -> "VPN 실패"; refreshing || (wanted && !healthy) -> "VPN 갱신"; else -> "VPN" },color=color,fontSize=11.sp)
+                 Text("$radio $radioCountry",Modifier.weight(1f),color=color,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+-                Icon(Icons.Rounded.SwapHoriz,null,Modifier.size(18.dp),tint=color)
++                Icon(Icons.Rounded.ArrowForward,null,Modifier.size(18.dp),tint=color)
+                 Text("$music $musicCountry",Modifier.weight(1f),color=color,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                 Icon(Icons.Rounded.Refresh,contentDescription="VPN",modifier=Modifier.size(18.dp),tint=color)
+             }
+@@ -199,6 +201,9 @@ fun PolarisRadioMini(station:String,connection:PlayerConnection,bottom: Dp,onOpe
+                         modifier = Modifier.size(24.dp),
+                     )
+                 }
++                IconButton(onClick = { connection.softKillPlayer() }, modifier = Modifier.size(40.dp)) {
++                    Icon(Icons.Rounded.Close, stringResource(R.string.polaris_close_playback), Modifier.size(22.dp))
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisVpnActivity.kt b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisVpnActivity.kt
+index b054786..a3413d0 100644
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisVpnActivity.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisVpnActivity.kt
+@@ -1,6 +1,15 @@
+ package com.dd3boh.outertune.polaris
+ 
+ import android.app.Activity
++import android.content.Context
++import android.content.res.ColorStateList
++import android.graphics.drawable.GradientDrawable
++import android.graphics.Color
++import androidx.appcompat.widget.SwitchCompat
++import androidx.compose.ui.graphics.toArgb
++import androidx.compose.material3.ColorScheme
++import androidx.core.view.ViewCompat
++import androidx.core.view.WindowInsetsCompat
+ import android.content.Intent
+ import android.net.VpnService
+ import android.os.Bundle
+@@ -27,6 +36,22 @@ import javax.inject.Inject
+ /** Phone-only settings page; the car browser and both playback paths stay in the host. */
+ @AndroidEntryPoint
+ class PolarisVpnActivity : AppCompatActivity() {
++    companion object {
++        fun themedIntent(context: Context, colors: ColorScheme) = Intent(context, PolarisVpnActivity::class.java)
++            .putExtra("surface801", colors.surface.toArgb())
++            .putExtra("content801", colors.onSurface.toArgb())
++            .putExtra("muted801", colors.onSurfaceVariant.toArgb())
++            .putExtra("card801", colors.surfaceContainer.toArgb())
++            .putExtra("primary801", colors.primary.toArgb())
++            .putExtra("onPrimary801", colors.onPrimary.toArgb())
++            .putExtra("secondary801", colors.secondaryContainer.toArgb())
++            .putExtra("onSecondary801", colors.onSecondaryContainer.toArgb())
++    }
++    private fun dp801(n:Int) = (n * resources.displayMetrics.density + .5f).toInt()
++    private fun round801(color:Int, radius:Int=18) = GradientDrawable().apply {
++        setColor(color); cornerRadius=dp801(radius).toFloat()
++    }
++    private fun palette801(key:String, fallback:Int)=intent.getIntExtra(key,fallback)
+     @Inject lateinit var api: IApiCallManager
+     private val core: Windscribe get() = application as Windscribe
+     private lateinit var name: EditText
+@@ -60,30 +85,72 @@ class PolarisVpnActivity : AppCompatActivity() {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+-        val scroll = ScrollView(this)
++        val surface = palette801("surface801",0xfff7f8fa.toInt())
++        val ink = palette801("content801",0xff191d23.toInt())
++        val muted = palette801("muted801",0xff555b60.toInt())
++        val card = palette801("card801",0xffecf0f3.toInt())
++        val primary = palette801("primary801",0xff166c57.toInt())
++        val onPrimary = palette801("onPrimary801",Color.WHITE)
++        val secondary = palette801("secondary801",0xffdcebe5.toInt())
++        val onSecondary = palette801("onSecondary801",0xff19382e.toInt())
++        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(surface) }
+         val body = LinearLayout(this).apply {
+             orientation = LinearLayout.VERTICAL
+-            setPadding(32, 24, 32, 32)
++            setPadding(dp801(16), dp801(12), dp801(16), dp801(20))
+         }
+         scroll.addView(body)
+         setContentView(scroll)
+-        fun label(s: String) = TextView(this).apply { text = s; textSize = 16f; body.addView(this) }
++        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
++            val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars())
++            view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
++            insets
++        }
++        ViewCompat.requestApplyInsets(scroll)
++        fun add(view:android.view.View, gap:Int=6) {
++            body.addView(view,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp801(gap) })
++        }
++        fun label(s:String)=TextView(this).apply {
++            text=s; textSize=14f; setTextColor(muted); setPadding(dp801(8),dp801(7),dp801(8),dp801(7)); add(this)
++        }
++        fun section(s:String)=TextView(this).apply {
++            text=s; textSize=15f; setTextColor(primary); setTypeface(null,android.graphics.Typeface.BOLD)
++            setPadding(dp801(8),dp801(18),dp801(8),dp801(6)); add(this)
++        }
+         fun edit(hintText: String, secret: Boolean = false) = EditText(this).apply {
+             hint = hintText
+             setSingleLine(true)
++            setTextColor(ink); setHintTextColor(muted)
++            background=round801(card,14)
++            setPadding(dp801(14),dp801(12),dp801(14),dp801(12))
+             inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+             else InputType.TYPE_CLASS_TEXT
+-            body.addView(this)
++            add(this)
+         }
+         fun button(title: String, click: () -> Unit) = Button(this).apply {
+             text = title
++            isAllCaps=false; textSize=14f; minHeight=dp801(48); minimumHeight=dp801(48)
++            elevation=0f; stateListAnimator=null
++            val prominent=title=="선택 서버 VPN 연결" || title=="로그인"
++            backgroundTintList=null
++            background=android.graphics.drawable.RippleDrawable(
++                ColorStateList.valueOf(if(prominent) 0x33ffffff else 0x22000000),
++                round801(if(prominent) primary else secondary,24),null)
++            setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),intArrayOf(muted,if(prominent)onPrimary else onSecondary)))
++            setPadding(dp801(12),dp801(10),dp801(12),dp801(10))
+             setOnClickListener { click() }
+-            body.addView(this)
++            add(this)
++        }
++        TextView(this).apply {
++            text="‹   Windscribe VPN"; textSize=23f; setTextColor(ink)
++            setTypeface(null,android.graphics.Typeface.BOLD); setPadding(dp801(8),dp801(12),dp801(8),dp801(14))
++            setOnClickListener { finish() }; add(this)
+         }
+-        label("Polaris 6.34 · WireGuard 443")
+         label("라디오 일반망 · 스트리밍 VPN")
++        section("계정 및 데이터")
+         account = label("계정 확인 중")
+-        quota = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; body.addView(this) }
++        quota = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
++            max=1000; progressTintList=ColorStateList.valueOf(primary); progressBackgroundTintList=ColorStateList.valueOf(card); add(this,12)
++        }
+         accountRefresh = button("계정 데이터 새로고침") { refreshAccountData() }
+         name = edit("Windscribe 계정")
+         password = edit("비밀번호", true)
+@@ -102,9 +169,12 @@ class PolarisVpnActivity : AppCompatActivity() {
+             authenticate()
+         }
+         challengeRefresh.visibility = android.view.View.GONE
++        section("VPN 서버")
+         refresh = button("서버 목록 새로고침") { loadCities() }
+         cities = Spinner(this)
+-        body.addView(cities)
++        cities.background=round801(card,14)
++        cities.setPadding(dp801(12),dp801(10),dp801(12),dp801(10))
++        add(cities,10)
+         label("VPN 프로토콜: WireGuard 443")
+         connect = button("선택 서버 VPN 연결") {
+             available.getOrNull(cities.selectedItemPosition)?.let { requestConnection(it) }
+@@ -134,8 +204,9 @@ class PolarisVpnActivity : AppCompatActivity() {
+                 show("로그아웃")
+             }
+         }
+-        label("자동 실행 설정")
+-        val proxySwitch = CheckBox(this).apply {
++        section("자동 실행 설정")
++        val proxySwitch = SwitchCompat(this).apply {
++            setTextColor(ink); setPadding(dp801(10),dp801(8),dp801(10),dp801(8))
+             text = "VPN 대신 기존 음악 프록시 사용"
+             isChecked = routePrefs.getBoolean("proxy_only", false)
+             body.addView(this)
+@@ -156,7 +227,7 @@ class PolarisVpnActivity : AppCompatActivity() {
+             }
+         }
+         fun check(title: String, value: Boolean, change: (Boolean) -> Unit) {
+-            body.addView(CheckBox(this).apply { text = title; isChecked = value
++            body.addView(SwitchCompat(this).apply { text = title; isChecked = value; setTextColor(ink); setPadding(dp801(10),dp801(8),dp801(10),dp801(8))
+                 setOnCheckedChangeListener { _, checked -> change(checked) }
+             })
+         }
+@@ -177,6 +248,7 @@ class PolarisVpnActivity : AppCompatActivity() {
+             core.preference.autoConnect = it && core.preference.globalUserConnectionPreference && !routePrefs.getBoolean("proxy_only", false)
+         }
+         label("앱 화면 자동 실행은 Android 제한 시 알림을 표시합니다. VPN 자동 연결은 별도 작동합니다.")
++        section("연결 관리 및 진단")
+         button("VPN 적용 앱 선택") { chooseVpnApps() }
+         button("통신 상태 확인") { show(PolarisVpnReport.snapshot(this)) }
+         button("VPN 진단 복사") {
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/navigation/AppNavGraph.kt b/app/src/main/java/com/dd3boh/outertune/ui/navigation/AppNavGraph.kt
+index 1db89db..7230ddb 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/navigation/AppNavGraph.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/navigation/AppNavGraph.kt
+@@ -448,6 +448,12 @@ fun NavGraphBuilder.appDestinations(
+                 BlockedArtistsSettings(navController, scrollBehavior)
+             }
+         }
++        screen("settings/polaris_network") {
++            com.dd3boh.outertune.polaris.PolarisNetworkSettings801(navController)
++        }
++        screen("settings/polaris_radio") {
++            com.dd3boh.outertune.polaris.PolarisRadioSettingsScreen801(navController)
++        }
+         screen("settings/account_sync") {
+             AccountSyncSettings(navController, scrollBehavior)
+         }
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/player/MiniPlayer.kt b/app/src/main/java/com/dd3boh/outertune/ui/player/MiniPlayer.kt
+index 7d98b76..402e393 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/player/MiniPlayer.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/player/MiniPlayer.kt
+@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Close
+ import androidx.compose.material.icons.rounded.Info
+ import androidx.compose.material.icons.rounded.Pause
+ import androidx.compose.material.icons.rounded.PlayArrow
+@@ -94,6 +95,7 @@ fun MiniPlayer(
+     modifier: Modifier = Modifier,
+     /** Opens the player from the keys: the centre key on the title. Touch opens it from the sheet around this. */
+     onExpand: () -> Unit = {},
++    onClose: () -> Unit = {},
+     /** Lets the player hand focus back to the title when it closes. */
+     expandFocusRequester: FocusRequester = remember { FocusRequester() },
+ ) {
+@@ -194,7 +196,7 @@ fun MiniPlayer(
+                     // takes width from the title, which is the point of the row, so it is the narrower of
+                     // the two jobs that loses out: the text truncates a little sooner. In a window too
+                     // narrow to spare that width the title wins, see miniPlayerShowsPrevious.
+-                    if (miniPlayerShowsPrevious(windowWidth())) IconButton(
++                    if (miniPlayerShowsPrevious(windowWidth()) && windowWidth() >= 360.dp) IconButton(
+                         enabled = canSkipPrevious,
+                         onClick = {
+                             if (playerConnection.player.currentMediaItem == null) {
+@@ -244,6 +246,13 @@ fun MiniPlayer(
+                             contentDescription = stringResource(R.string.widget_next)
+                         )
+                     }
++                    IconButton(onClick = onClose) {
++                        Icon(
++                            imageVector = androidx.compose.material.icons.Icons.Rounded.Close,
++                            tint = iconButtonColor,
++                            contentDescription = stringResource(R.string.polaris_close_playback),
++                        )
++                    }
+                 }
+             }
+         }
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/player/Player.kt b/app/src/main/java/com/dd3boh/outertune/ui/player/Player.kt
+index f823770..ffdab51 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/player/Player.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/player/Player.kt
+@@ -437,13 +437,13 @@ fun BottomSheetPlayer(
+     }
+ 
+     var showLyrics by remember { mutableStateOf(false) }
+-    val buttonsStyle by rememberEnumPreference(PlayerButtonsStyleKey, defaultValue = PlayerButtonsStyle.CLASSIC)
++    val buttonsStyle = PlayerButtonsStyle.CLASSIC
+     // The buttons kept outside the menu, per place (PlayerPins, issue #27): today's until chosen.
+-    val pinsRaw by rememberPreference(PlayerPinsKey, "")
++    val pinsRaw = ""
+     val pins = remember(pinsRaw) { PlayerPins.read(pinsRaw) }
+-    val queueAsButton by rememberPreference(QueueButtonKey, defaultValue = false)
++    val queueAsButton = false
+     // Back from the queue closes the whole player, and the player opens where it was left (#30).
+-    val queueBackClosesPlayer by rememberPreference(QueueBackClosesPlayerKey, defaultValue = false)
++    val queueBackClosesPlayer = false
+     var queueLeftOpen by rememberPreference(QueueLeftOpenKey, defaultValue = false)
+ 
+     // Read again on a new song as well as on a new state, since the loop below only reads while the
+@@ -961,6 +961,7 @@ fun BottomSheetPlayer(
+                 position = shownPosition,
+                 duration = shownDuration,
+                 onExpand = state::expandSoft,
++                onClose = { playerConnection.softKillPlayer(); state.dismiss() },
+                 expandFocusRequester = miniPlayerFocus,
+             )
+         }
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/SetupQuestions.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/SetupQuestions.kt
+index eea4234..b96705d 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/SetupQuestions.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/SetupQuestions.kt
+@@ -120,7 +120,7 @@ data class SetupQuestions(
+     companion object {
+         /** The questions a build puts: Last.fm's only where it can be asked. */
+         private fun asked(lastFmAskable: Boolean) =
+-            SetupQuestion.entries.filter { it != SetupQuestion.LASTFM || lastFmAskable }
++            listOf(SetupQuestion.UPDATES)
+ 
+         /**
+          * The page as it opens. On a new install nothing is answered, and the first question is
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryPlaylistsScreen.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryPlaylistsScreen.kt
+index d6703c2..20b6f76 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryPlaylistsScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryPlaylistsScreen.kt
+@@ -524,24 +524,6 @@ fun LibraryPlaylistsScreen(
+             )
+         }
+ 
+-        // The same plus as the combined library view. It used to live only in the overflow menu,
+-        // which is two taps and a read behind a button that does not look like it makes anything.
+-        when (viewType) {
+-            LibraryViewType.LIST -> HideOnScrollFAB(
+-                lazyListState = lazyListState,
+-                icon = Icons.Rounded.Add,
+-                contentDescription = stringResource(R.string.create_playlist),
+-                onClick = { showCreatePlaylistDialog = true },
+-            )
+-
+-            LibraryViewType.GRID -> HideOnScrollFAB(
+-                lazyListState = lazyGridState,
+-                icon = Icons.Rounded.Add,
+-                contentDescription = stringResource(R.string.create_playlist),
+-                onClick = { showCreatePlaylistDialog = true },
+-            )
+-        }
+-
+         Indicator(
+             isRefreshing = isSyncingRemotePlaylists,
+             state = pullRefreshState,
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryScreen.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryScreen.kt
+index 8011633..1d075ee 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/library/LibraryScreen.kt
+@@ -659,26 +659,6 @@ fun LibraryScreen(
+             }
+         }
+ 
+-        // Only on the combined view. The Playlists filter draws its own, and the other filters
+-        // are lists of things a plus button cannot make: a new artist is not a thing to create.
+-        if (filter == LibraryFilter.ALL) {
+-            when (viewType) {
+-                LibraryViewType.LIST -> HideOnScrollFAB(
+-                    lazyListState = lazyListState,
+-                    icon = Icons.Rounded.Add,
+-                    contentDescription = stringResource(R.string.create_playlist),
+-                    onClick = { showCreatePlaylistDialog = true },
+-                )
+-
+-                LibraryViewType.GRID -> HideOnScrollFAB(
+-                    lazyListState = lazyGridState,
+-                    icon = Icons.Rounded.Add,
+-                    contentDescription = stringResource(R.string.create_playlist),
+-                    onClick = { showCreatePlaylistDialog = true },
+-                )
+-            }
+-        }
+-
+         Indicator(
+             isRefreshing = isSyncingRemotePlaylists || isSyncingRemoteAlbums || isSyncingRemoteArtists
+                     || isSyncingRemoteSongs || isSyncingRemoteLikedSongs,
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/AccountSyncSettings.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/AccountSyncSettings.kt
+index 92e4604..1f6e148 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/AccountSyncSettings.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/AccountSyncSettings.kt
+@@ -54,6 +54,7 @@ fun AccountSyncSettings(
+             modifier = Modifier.fillMaxWidth()
+         ) {
+             AccountFrag(navController)
++            com.dd3boh.outertune.polaris.PolarisProfileSettings801()
+         }
+         Spacer(modifier = Modifier.height(16.dp))
+ 
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/LookAndFeelSettings.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/LookAndFeelSettings.kt
+index ada8981..f60fbec 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/LookAndFeelSettings.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/LookAndFeelSettings.kt
+@@ -74,7 +74,6 @@ fun LookAndFeelSettings(
+             modifier = Modifier.fillMaxWidth()
+         ) {
+             ThemePlayerFrag()
+-            PlayerButtonsFrag()
+             // The two buttons the phone shows beside previous, play and next. They are about how
+             // the player looks from outside the app, so they stand with the player's own buttons
+             // and not under Player and audio, where they were looked for in vain.
+@@ -83,25 +82,6 @@ fun LookAndFeelSettings(
+         }
+         Spacer(modifier = Modifier.height(16.dp))
+ 
+-        PreferenceGroupTitle(
+-            title = stringResource(R.string.grp_layout)
+-        )
+-
+-        ElevatedCard(
+-            modifier = Modifier.fillMaxWidth()
+-        ) {
+-            TabArrangementFrag()
+-        }
+-        Spacer(modifier = Modifier.height(16.dp))
+-
+-        ElevatedCard(
+-            modifier = Modifier.fillMaxWidth()
+-        ) {
+-            TabExtrasFrag()
+-            AppearanceMiscFrag()
+-        }
+-        Spacer(modifier = Modifier.height(16.dp))
+-
+         PreferenceGroupTitle(
+             title = stringResource(R.string.grp_behavior)
+         )
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PlayerSettings.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PlayerSettings.kt
+index e0e7474..83a6c74 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PlayerSettings.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PlayerSettings.kt
+@@ -62,7 +62,6 @@ import com.dd3boh.outertune.ui.screens.settings.fragments.AdaptiveQueueFrag
+ import com.dd3boh.outertune.ui.screens.settings.fragments.SpatialAudioFrag
+ import com.dd3boh.outertune.ui.screens.settings.fragments.HeadTrackingFrag
+ import com.dd3boh.outertune.ui.screens.settings.fragments.StageWidthFrag
+-import com.dd3boh.outertune.ui.screens.settings.fragments.ProximityVolumeFrag
+ import com.dd3boh.outertune.ui.screens.settings.fragments.SpatialAudioModeFrag
+ import com.dd3boh.outertune.ui.screens.settings.fragments.PlaybackAuthFrag
+ import com.dd3boh.outertune.ui.screens.settings.fragments.SpatialAudioFrag
+@@ -131,19 +130,6 @@ fun PlayerSettings(
+         }
+         Spacer(modifier = Modifier.height(16.dp))
+ 
+-        PreferenceGroupTitle(
+-            title = stringResource(R.string.grp_spatial)
+-        )
+-        ElevatedCard(
+-            modifier = Modifier.fillMaxWidth()
+-        ) {
+-            // Its own section rather than four more rows under Audio. Head tracking alone brings
+-            // response, tilt, calibration and lead with it once it is on, and they are all about
+-            // where the sound is rather than what it sounds like.
+-            ProximityVolumeFrag()
+-        }
+-        Spacer(modifier = Modifier.height(16.dp))
+-
+         ElevatedCard(
+             modifier = Modifier.fillMaxWidth()
+         ) {
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PrivacySettings.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PrivacySettings.kt
+index 4c16350..63aedae 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PrivacySettings.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/PrivacySettings.kt
+@@ -103,28 +103,6 @@ fun PrivacySettings(
+         }
+         Spacer(modifier = Modifier.height(16.dp))
+ 
+-        PreferenceGroupTitle(
+-            title = stringResource(R.string.grp_polls)
+-        )
+-
+-        ElevatedCard(
+-            modifier = Modifier.fillMaxWidth()
+-        ) {
+-            PollsFrag()
+-        }
+-
+-        Spacer(modifier = Modifier.height(16.dp))
+-
+-        PreferenceGroupTitle(
+-            title = stringResource(R.string.grp_usage_count)
+-        )
+-
+-        ElevatedCard(
+-            modifier = Modifier.fillMaxWidth()
+-        ) {
+-            UsageCountFrag()
+-        }
+-
+         SettingsClickToReveal(stringResource(R.string.advanced)) {
+             ElevatedCard(
+                 modifier = Modifier.fillMaxWidth()
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsIndex.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsIndex.kt
+index 8fea29c..33a452b 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsIndex.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsIndex.kt
+@@ -109,8 +109,6 @@ val SETTINGS_INDEX: List<SettingEntry> = listOf(
+     SettingEntry(Tour.ROUTE_LOCAL, R.string.scanner_type_title, under = R.string.local_library_enable_title),
+ 
+     // Look and feel
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.animations_title, R.string.animations_description, words = listOf(R.string.search_words_animations), there = Unreleased.ANIMATIONS_SWITCH),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.back_animations, R.string.back_animations_description, words = listOf(R.string.search_words_back_animations)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.enable_dynamic_theme, R.string.enable_dynamic_theme_description, words = listOf(R.string.search_words_dynamic_theme)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.high_contrast, R.string.high_contrast_description, under = R.string.enable_dynamic_theme),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.dark_theme, words = listOf(R.string.search_words_dark_theme)),
+@@ -122,17 +120,8 @@ val SETTINGS_INDEX: List<SettingEntry> = listOf(
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.player_liquid_glass, R.string.player_liquid_glass_description, words = listOf(R.string.search_words_glass)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.grouped_player_controls, R.string.grouped_player_controls_description),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.player_glass_intensity, R.string.player_glass_intensity_description, under = R.string.player_liquid_glass),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.player_buttons_style, R.string.player_buttons_style_description),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.player_pins, R.string.player_pins_description),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.queue_button, R.string.queue_button_description),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.queue_back_closes_player, R.string.queue_back_closes_player_description),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.media_control_buttons, words = listOf(R.string.search_words_media_buttons)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.android_auto, words = listOf(R.string.search_words_car)),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.tab_arrangement, words = listOf(R.string.search_words_tabs)),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.filter_arrangement),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.default_open_tab, words = listOf(R.string.search_words_start_tab)),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.slim_navbar_title, R.string.slim_navbar_description),
+-    SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.tablet_ui_title, R.string.tablet_ui_title_description, words = listOf(R.string.search_words_tablet)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.swipe2Queue, R.string.swipe2Queue_description, words = listOf(R.string.search_words_gesture)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.swipe_to_skip_title, R.string.swipe_to_skip_description, words = listOf(R.string.search_words_gesture)),
+     SettingEntry(Tour.ROUTE_LOOK_AND_FEEL, R.string.swipe_to_dismiss_player, R.string.swipe_to_dismiss_player_description, words = listOf(R.string.search_words_gesture)),
+@@ -148,7 +137,6 @@ val SETTINGS_INDEX: List<SettingEntry> = listOf(
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.adaptive_queue, R.string.adaptive_radio_description, words = listOf(R.string.search_words_radio)),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.transition_fade, R.string.transition_fade_description, words = listOf(R.string.search_words_crossfade)),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.transition_fade_length, under = R.string.transition_fade),
+-    SettingEntry(Tour.ROUTE_PLAYER, R.string.proximity_volume, R.string.proximity_volume_description),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.skip_silence, R.string.skip_silence_description),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.equalizer, words = listOf(R.string.search_words_equalizer)),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.auto_skip_next_on_error, R.string.auto_skip_next_on_error_desc),
+@@ -161,7 +149,6 @@ val SETTINGS_INDEX: List<SettingEntry> = listOf(
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.playback_auth_mode, fold = R.string.advanced, words = listOf(R.string.search_words_account_playback)),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.audio_decoder_preference, fold = R.string.advanced, there = ENABLE_FFMETADATAEX),
+     SettingEntry(Tour.ROUTE_PLAYER, R.string.keep_alive_title, R.string.keep_alive_description, fold = R.string.advanced, words = listOf(R.string.search_words_keep_alive)),
+-    SettingEntry("settings/player/equalizer", R.string.equalizer_headphones, words = listOf(R.string.search_words_autoeq)),
+ 
+     // Song recognition
+ 
+@@ -195,11 +182,6 @@ val SETTINGS_INDEX: List<SettingEntry> = listOf(
+     SettingEntry(Tour.ROUTE_PRIVACY, R.string.clear_listen_history, R.string.clear_listen_history_description),
+     SettingEntry(Tour.ROUTE_PRIVACY, R.string.pause_search_history, R.string.pause_search_history_description),
+     SettingEntry(Tour.ROUTE_PRIVACY, R.string.clear_search_history, R.string.clear_search_history_description),
+-    SettingEntry(Tour.ROUTE_PRIVACY, R.string.polls_enabled, R.string.polls_enabled_description, words = listOf(R.string.search_words_polls)),
+-    SettingEntry(Tour.ROUTE_PRIVACY, R.string.news_enabled, R.string.news_enabled_description),
+-    SettingEntry(Tour.ROUTE_PRIVACY, R.string.polls_forget, R.string.polls_forget_description, under = R.string.polls_enabled),
+-    SettingEntry(Tour.ROUTE_PRIVACY, R.string.usage_count_enabled, R.string.usage_count_enabled_description, words = listOf(R.string.search_words_usage_count)),
+-    SettingEntry(Tour.ROUTE_PRIVACY, R.string.usage_count_forget, R.string.usage_count_forget_description, under = R.string.usage_count_enabled),
+     SettingEntry(Tour.ROUTE_PRIVACY, R.string.enable_proxy, R.string.enable_proxy_description, fold = R.string.advanced, words = listOf(R.string.search_words_proxy)),
+     SettingEntry(Tour.ROUTE_PRIVACY, R.string.proxy_type, fold = R.string.advanced, under = R.string.enable_proxy),
+     SettingEntry(Tour.ROUTE_PRIVACY, R.string.proxy_url, fold = R.string.advanced, under = R.string.enable_proxy),
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsScreen.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsScreen.kt
+index 5e4cddd..cb93d11 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsScreen.kt
+@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+ import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
+ import androidx.compose.material.icons.rounded.AccountCircle
++import androidx.compose.material.icons.rounded.Radio
++import androidx.compose.material.icons.rounded.DirectionsCar
+ import androidx.compose.material.icons.rounded.Info
+ import androidx.compose.material.icons.rounded.Explore
+ import androidx.compose.material.icons.rounded.GraphicEq
+@@ -109,6 +111,7 @@ fun SettingsScreen(
+         return
+     }
+     val vpnContext = androidx.compose.ui.platform.LocalContext.current
++    val vpnColors = androidx.compose.material3.MaterialTheme.colorScheme
+     val focus = LocalFocusManager.current
+     val dualContext = androidx.compose.ui.platform.LocalContext.current
+ 
+@@ -119,25 +122,31 @@ fun SettingsScreen(
+ 
+     // The four cards, each a thing of its own so that they can be stacked or set two by two.
+     val you: @Composable () -> Unit = {
+-        androidx.compose.material3.TextButton(onClick = {
+-            vpnContext.startActivity(android.content.Intent(vpnContext,
+-                com.dd3boh.outertune.polaris.PolarisVpnActivity::class.java))
+-        }) { Text("Windscribe VPN") }
+-        androidx.compose.material3.TextButton(onClick={
+-            com.dd3boh.outertune.polaris.AaForeground719.openPermission(vpnContext)
+-        }){Text("AA 자동 실행 권한 설정")}
+-        Text("다른 앱 위에 표시 허용 시 AA 연결 때 실제 Polaris 화면을 한 번 엽니다.",
+-            modifier=Modifier.padding(horizontal=16.dp))
+-
+         ElevatedCard(
+             modifier = Modifier.fillMaxWidth().tourTarget(Tour.SETTINGS_YOU)
+         ) {
++            PreferenceEntry(
++                title = { Text("Windscribe VPN") },
++                icon = { Icon(Icons.Rounded.Shield,null) },
++                onClick = { vpnContext.startActivity(com.dd3boh.outertune.polaris.PolarisVpnActivity.themedIntent(vpnContext,vpnColors)) }
++            )
++            PreferenceEntry(
++                title = { Text("Android Auto") },
++                description = "AA 자동 실행 권한 설정",
++                icon = { Icon(Icons.Rounded.DirectionsCar,null) },
++                onClick = { com.dd3boh.outertune.polaris.AaForeground719.openPermission(vpnContext) }
++            )
+             if (android.os.Build.VERSION.SDK_INT >= 28) PreferenceEntry(
+-                title = { Text("듀얼 계정 · repusy / paran") },
++                title = { Text("듀얼 계정 · yoon / hyo") },
+                 description = "계정별 플리, 혼합 추천, 출처 표시 및 재생",
+                 icon = { Icon(Icons.Rounded.AccountCircle, null) },
+                 onClick = { dualContext.startActivity(android.content.Intent(dualContext, app.polaris.dualaccount.MainActivity::class.java)) }
+             )
++            PreferenceEntry(
++                title = { Text(stringResource(R.string.polaris_radio_settings)) },
++                icon = { Icon(androidx.compose.material.icons.Icons.Rounded.Radio, null) },
++                onClick = { navController.navigate("settings/polaris_radio") }
++            )
+             PreferenceEntry(
+                 title = { Text(stringResource(R.string.grp_account_sync)) },
+                 description = stringResource(R.string.settings_account_sync_description),
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsTwoPane.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsTwoPane.kt
+index 3999dd5..9cb8d2a 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsTwoPane.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/SettingsTwoPane.kt
+@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
+ import androidx.compose.material.icons.rounded.AccountCircle
++import androidx.compose.material.icons.rounded.Radio
+ import androidx.compose.material.icons.rounded.AutoAwesome
+ import androidx.compose.material.icons.rounded.Backup
+ import androidx.compose.material.icons.rounded.Battery5Bar
+@@ -111,6 +112,8 @@ internal fun settingsGroups(
+     widgets: Boolean = Unreleased.WIDGETS_PAGE,
+ ): List<List<SettingsCategory>> = listOf(
+     listOf(
++        SettingsCategory("settings/polaris_network", R.string.polaris_network_settings, Icons.Rounded.Shield),
++        SettingsCategory("settings/polaris_radio", R.string.polaris_radio_settings, Icons.Rounded.Radio),
+         SettingsCategory("settings/account_sync", R.string.grp_account_sync, Icons.Rounded.AccountCircle),
+         SettingsCategory("settings/library", R.string.grp_library_and_content, Icons.AutoMirrored.Rounded.LibraryBooks),
+         SettingsCategory("settings/local", R.string.local_player_settings_title, Icons.Rounded.SdCard),
+@@ -407,6 +410,8 @@ private fun SettingsCategoryRow(
+ @Composable
+ private fun SettingsPane(route: String, navController: NavController, scrollBehavior: TopAppBarScrollBehavior, tourRunning: Boolean) {
+     when (route) {
++        "settings/polaris_network" -> com.dd3boh.outertune.polaris.PolarisNetworkSettings801(navController)
++        "settings/polaris_radio" -> com.dd3boh.outertune.polaris.PolarisRadioSettingsScreen801(navController)
+         "settings/account_sync" -> AccountSyncSettings(navController, scrollBehavior)
+         "settings/library" -> LibrarySettings(navController, scrollBehavior)
+         "settings/local" -> {
+diff --git a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/fragments/ThemeFrag.kt b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/fragments/ThemeFrag.kt
+index 201560a..c3f270d 100644
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/fragments/ThemeFrag.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/settings/fragments/ThemeFrag.kt
+@@ -109,32 +109,6 @@ fun ColumnScope.ThemeAppFrag() {
+     val (animations, onAnimationsChange) = rememberPreference(AnimationsKey, defaultValue = Animations.SWITCH_DEFAULT)
+     val (backAnimations, onBackAnimationsChange) = rememberPreference(BackAnimationsKey, defaultValue = true)
+ 
+-    // Every animation of the app, one rule with Android's own Remove animations (Animations).
+-    // While that one is on it holds this off: greyed, shown off, and what was set is kept for
+-    // after, as Battery use on Saver holds the rows it sets.
+-    if (Unreleased.ANIMATIONS_SWITCH) {
+-        val heldOff = Animations.offInSystem
+-        SwitchPreference(
+-            modifier = Modifier.settingRow(R.string.animations_title),
+-            title = { Text(stringResource(R.string.animations_title)) },
+-            description = stringResource(R.string.animations_description),
+-            icon = { Icon(Icons.Rounded.Animation, null) },
+-            checked = animations && !heldOff,
+-            isEnabled = !heldOff,
+-            onCheckedChange = onAnimationsChange
+-        )
+-        if (heldOff) InfoLabel(stringResource(R.string.animations_held_note))
+-    }
+-
+-    SwitchPreference(
+-        modifier = Modifier.settingRow(R.string.back_animations),
+-        title = { Text(stringResource(R.string.back_animations)) },
+-        description = stringResource(R.string.back_animations_description),
+-        icon = { Icon(Icons.Rounded.SwipeLeft, null) },
+-        checked = backAnimations,
+-        onCheckedChange = onBackAnimationsChange
+-    )
+-
+     SwitchPreference(
+         modifier = Modifier.settingRow(R.string.enable_dynamic_theme),
+         title = { Text(stringResource(R.string.enable_dynamic_theme)) },
+diff --git a/app/src/main/java/com/dd3boh/outertune/utils/ActiveCount.kt b/app/src/main/java/com/dd3boh/outertune/utils/ActiveCount.kt
+index e758887..ef72780 100644
+--- a/app/src/main/java/com/dd3boh/outertune/utils/ActiveCount.kt
++++ b/app/src/main/java/com/dd3boh/outertune/utils/ActiveCount.kt
+@@ -73,7 +73,7 @@ class ActiveCount @Inject constructor(
+      * Safe to call on every launch: the day is checked before anything else happens, so the usual
+      * cost of this is one blocking preference read on a background thread.
+      */
+-    suspend fun ping() = withContext(Dispatchers.IO) { sending.withLock { send() } }
++    suspend fun ping() = Unit // Polaris: anonymous usage telemetry retired.
+ 
+     /**
+      * One ping at a time. The launch ping runs in the activity's composition, so rotating or
+diff --git a/app/src/main/res/values/app_name.xml b/app/src/main/res/values/app_name.xml
+index c1b7c0c..6ff93ab 100644
+--- a/app/src/main/res/values/app_name.xml
++++ b/app/src/main/res/values/app_name.xml
+@@ -1 +1 @@
+-<resources><string name="app_name">Polaris 8.0</string></resources>
+\ No newline at end of file
++<resources><string name="app_name">Polaris 8.01</string></resources>
+\ No newline at end of file
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 487a5bf..810afe6 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -353,4 +353,13 @@ We recycle translations from upstream, they are pulled periodically. -->
+     <string name="polaris_local_music">Local music</string>
+     <string name="polaris_voice_search">Voice search</string>
+     <string name="polaris_vpn_failed">VPN failed</string>
++    <string name="polaris_close_playback">Stop playback</string>
++    <string name="polaris_radio_settings">Radio settings</string>
++    <string name="polaris_reverse_messages">Newest listener messages first</string>
++    <string name="polaris_back_exits">Stop radio and exit on Back</string>
++    <string name="polaris_profile_switch">YouTube Music profile</string>
++    <string name="polaris_radio_song">Now playing</string>
++    <string name="polaris_radio_messages">Listener messages</string>
++    <string name="polaris_radio_unavailable">Live song and messages are available for KBS Cool FM and MBC FM4U.</string>
++    <string name="polaris_network_settings">VPN and Android Auto</string>
+ </resources>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index 5cfadb9..67879ef 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -284,4 +284,13 @@
+     <string name="polaris_local_music">로컬음악</string>
+     <string name="polaris_voice_search">음성 검색</string>
+     <string name="polaris_vpn_failed">VPN 실패</string>
++    <string name="polaris_close_playback">재생 종료</string>
++    <string name="polaris_radio_settings">라디오 설정</string>
++    <string name="polaris_reverse_messages">청취자 메시지 표시 순서 반전</string>
++    <string name="polaris_back_exits">뒤로가기 버튼으로 앱 종료</string>
++    <string name="polaris_profile_switch">YouTube Music 프로필 전환</string>
++    <string name="polaris_radio_song">현재 재생곡</string>
++    <string name="polaris_radio_messages">청취자 메시지</string>
++    <string name="polaris_radio_unavailable">현재 재생곡과 청취자 메시지는 KBS Cool FM 및 MBC FM4U에서 제공됩니다.</string>
++    <string name="polaris_network_settings">VPN 및 Android Auto</string>
+ </resources>

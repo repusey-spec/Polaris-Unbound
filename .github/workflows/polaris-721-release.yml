@@ -1,0 +1,102 @@
+name: Polaris 7.21 phase 2 - validation and signed Universal APK
+on:
+  pull_request:
+    branches: [dev/polaris-720-phase1]
+    paths: [".github/workflows/polaris-721-release.yml", "dualaccount/phase2_721.py"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: polaris-721-release
+  cancel-in-progress: true
+jobs:
+  validate:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/polaris-721-phase2')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Install verified build toolchains
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' 'ndk;29.0.13113456' 'cmake;3.31.6'
+      - name: Restore exact 7.20 source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/intertune" "$RUNNER_TEMP/baseline"
+          archive="$RUNNER_TEMP/baseline/Polaris-7.20-integrated-source.zip"
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17190277309/zip" -o "$archive"
+          echo "35ae720960138b0f4f3f9788ca5e7f1f6ba9c27d95f47a6b649036a9b700d344  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/baseline"
+          tar -xzf "$RUNNER_TEMP/baseline/Polaris-7.20-integrated-source.tar.gz" -C "$RUNNER_TEMP/intertune"
+          test -s "$RUNNER_TEMP/intertune/app/libs/windscribe-core.aar"
+          grep -F 'versionCode = 100720' "$RUNNER_TEMP/intertune/app/build.gradle.kts"
+      - name: Apply physical retirement patch
+        run: |
+          set -euo pipefail
+          python3 -m py_compile dualaccount/phase2_721.py
+          python3 dualaccount/phase2_721.py "$RUNNER_TEMP/intertune"
+          chmod +x "$RUNNER_TEMP/intertune/gradlew"
+      - name: Compile app sources and resources (no APK)
+        working-directory: ${{ runner.temp }}/intertune
+        run: ./gradlew --build-cache :app:processCoreReleaseResources :app:compileCoreReleaseKotlin --stacktrace --max-workers=2
+      - name: Test independent recommendation snapshot and Polaris regressions
+        working-directory: ${{ runner.temp }}/intertune
+        run: ./gradlew --build-cache :app:testCoreReleaseUnitTest --tests "com.dd3boh.outertune.playback.PolarisPhase2721Test" --tests "com.dd3boh.outertune.playback.PolarisRetirement720Test" --tests "com.dd3boh.outertune.playback.QuickPicksSnapshot720Test" --tests "com.dd3boh.outertune.polaris.PolarisVoiceRouterTest" --tests "com.dd3boh.outertune.playback.PolarisLikedSnapshot637Test" --tests "app.polaris.dualaccount.*" --tests "com.dd3boh.outertune.playback.AaRoutes705Test" --tests "com.dd3boh.outertune.playback.PolarisEq717Test" --tests "com.dd3boh.outertune.playback.PolarisLimiter718Test" --stacktrace --max-workers=2
+
+      - name: Restore original signer
+        run: |
+          set -euo pipefail
+          base64 -d .github/polaris-debug.keystore.b64 > "$RUNNER_TEMP/intertune/polaris.jks"
+          cat > "$RUNNER_TEMP/intertune/keystore.properties" <<'EOF'
+          storeFile=../polaris.jks
+          storePassword=android
+          keyAlias=polarisdebug
+          keyPassword=android
+          EOF
+      - name: Compile and sign Universal APK
+        working-directory: ${{ runner.temp }}/intertune
+        run: ./gradlew --build-cache :app:assembleCoreRelease --stacktrace --max-workers=2
+      - name: Package identity, original signature and component validation
+        run: |
+          set -euo pipefail
+          mkdir -p delivery
+          cp "$RUNNER_TEMP/intertune/app/build/outputs/apk/core/release/"*.apk delivery/Polaris_7.21_Universal.apk
+          APK=delivery/Polaris_7.21_Universal.apk
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$AAPT" dump badging "$APK" > delivery/badging.txt
+          grep -F "package: name='app.hush.music.polarisradio.debug' versionCode='100721' versionName='7.21'" delivery/badging.txt
+          grep -Fx "application-label:'Polaris 7.21'" delivery/badging.txt
+          grep -E "^native-code: .*arm64-v8a.*armeabi-v7a|^native-code: .*armeabi-v7a.*arm64-v8a" delivery/badging.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > delivery/manifest.txt
+          for component in com.dd3boh.outertune.playback.MusicService app.polaris.dualaccount.RepusyLogin app.polaris.dualaccount.ParanLogin com.dd3boh.outertune.playback.AutoCarService com.dd3boh.outertune.playback.AutoSettingsService com.windscribe.vpn.backend.tunnel.WindscribeVpnService com.dd3boh.outertune.polaris.PolarisVpnActivity com.windscribe.vpn.bootreceiver.WindscribeBootReceiver; do grep -F "$component" delivery/manifest.txt; done
+          if grep -E 'com.dd3boh.outertune.(recognition.(RecognitionService|PhoneSongTileService|RecognitionTileService)|widget.(WidgetConfigActivity|MusicWidgetReceiver|RecognitionWidgetReceiver))' delivery/manifest.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" > delivery/signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 477721bae3a205d4e6369e76482868978b74931a0b2c4dfe85f3b07a7b40bea8' delivery/signature.txt
+          sha256sum "$APK" > delivery/SHA256.txt
+          du -b "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Polaris-7.21-Universal
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Preserve new source without signing files
+        run: |
+          set -euo pipefail
+          tar -C "$RUNNER_TEMP/intertune" --exclude-vcs --exclude='*/.git' --exclude='*/build' --exclude='.gradle' --exclude='*.jks' --exclude='*.keystore' --exclude='*.p12' --exclude='keystore.properties' --exclude='local.properties' -czf "$RUNNER_TEMP/Polaris-7.21-integrated-source.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Polaris-7.21-integrated-source
+          path: ${{ runner.temp }}/Polaris-7.21-integrated-source.tar.gz
+          if-no-files-found: error
+          retention-days: 90

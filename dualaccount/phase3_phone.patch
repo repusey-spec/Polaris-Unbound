@@ -1,0 +1,299 @@
+--- a/app/src/main/java/app/polaris/dualaccount/DualCarCatalog.kt
++++ b/app/src/main/java/app/polaris/dualaccount/DualCarCatalog.kt
+@@ -96,6 +96,8 @@
+             (fresh(songs[k])?:query(ctx,s,a){it.songs(id){page->store(songs,k,page)}}?.also{store(songs,k,it)}?:songs[k]?.value)?.items.orEmpty()
+         }
+     }
++    suspend fun phoneTracks800(ctx:Context,s:Slot,liked:Boolean):List<Track> =
++        if(liked)playlist(ctx,s,"LM") else recommended(ctx,s)
+     fun invalidateLikes(ctx:Context,s:Slot){AccountStore.read(ctx,s)?.let{songs.remove(key(s,it)+"|LM")}}
+     private suspend fun mixed(ctx:Context):Pair<List<Track>,List<Track>> = coroutineScope{
+         val a=async{recommended(ctx,Slot.REPUSY)};val b=async{recommended(ctx,Slot.PARAN)};a.await() to b.await()
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
+@@ -1,5 +1,10 @@
+ package com.dd3boh.outertune.ui.screens
+ 
++import app.polaris.dualaccount.AccountStore
++import app.polaris.dualaccount.Slot
++import app.polaris.dualaccount.EngineBridge
++import app.polaris.dualaccount.DualCarCatalog
++import app.polaris.dualaccount.Track
+ import com.dd3boh.outertune.ui.component.ScreenBackHandler
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.horizontalScroll
+@@ -238,6 +243,21 @@
+     val density = LocalDensity.current
+     val playerConnection = LocalPlayerConnection.current ?: return
+     val haptic = LocalHapticFeedback.current
++    val polarisContext = LocalContext.current
++    var slots800 by remember { mutableStateOf(emptyList<Slot>()) }
++    var slot800 by remember { mutableStateOf(runCatching { Slot.valueOf(polarisContext.getSharedPreferences("polaris_home800",android.content.Context.MODE_PRIVATE).getString("slot","").orEmpty()) }.getOrNull() ?: EngineBridge.selected(polarisContext) ?: Slot.REPUSY) }
++    var liked800 by rememberSaveable { mutableStateOf(false) }
++    var expanded800 by rememberSaveable { mutableStateOf(false) }
++    val shelf800 = remember(slot800,liked800) { mutableStateOf<List<Track>?>(null) }
++    LaunchedEffect(Unit) {
++        slots800 = kotlinx.coroutines.withContext(Dispatchers.IO) {
++            Slot.entries.filter { AccountStore.read(polarisContext,it)!=null }
++        }
++        if (slot800 !in slots800) slots800.firstOrNull()?.let { slot800=it }
++    }
++    LaunchedEffect(slot800,liked800,slots800) {
++        if(slot800 in slots800) shelf800.value=DualCarCatalog.phoneTracks800(polarisContext,slot800,liked800)
++    }
+ 
+     val isPlaying by playerConnection.isPlaying.collectAsState()
+     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+@@ -656,10 +676,15 @@
+                     }
+ 
+                     NavigationTile(
+-                        title = stringResource(R.string.account),
++                        title = if(slots800.isEmpty()) stringResource(R.string.account) else if(slot800==Slot.REPUSY) "yoon" else "hyo",
+                         icon = Icons.Rounded.Person,
+                         onClick = {
+-                            navController.navigate("account")
++                            if(slots800.isEmpty()) navController.navigate("settings/account_sync")
++                            else if(slots800.size>1) {
++                                slot800=if(slot800==Slot.REPUSY) Slot.PARAN else Slot.REPUSY
++                                polarisContext.getSharedPreferences("polaris_home800",android.content.Context.MODE_PRIVATE).edit().putString("slot",slot800.name).apply()
++                                expanded800=false
++                            }
+                         },
+                         modifier = tile,
+                         beside = tilesBeside,
+@@ -777,6 +802,41 @@
+             //
+             // The YouTube source does fall back to the local list, because YouTube sends no shelf
+             // at all while signed out.
++            if (slots800.isNotEmpty()) {
++                item(key="polaris800_shelf_tabs") {
++                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
++                        TextButton(onClick={liked800=true;expanded800=false}) { Text("좋아요",color=if(liked800) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
++                        TextButton(onClick={liked800=false;expanded800=false}) { Text("빠른선곡",color=if(!liked800) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
++                        Spacer(Modifier.weight(1f))
++                        TextButton(onClick={expanded800=!expanded800}) { Text(if(expanded800) "접기" else "→") }
++                    }
++                }
++                val tracks=shelf800.value
++                if(tracks==null || tracks.isEmpty()) {
++                    item(key="polaris800_shelf_status") {
++                        Text(if(tracks==null) "불러오는 중…" else "표시할 음악이 없습니다",Modifier.padding(16.dp))
++                    }
++                } else {
++                    itemsIndexed(if(expanded800) tracks else tracks.take(12),key={i,t->"polaris800_shelf_"+i+"_"+t.id}) { index,t ->
++                        Row(Modifier.fillMaxWidth().combinedClickable(onClick={
++                            polarisContext.getSharedPreferences("dual_engine",android.content.Context.MODE_PRIVATE).edit()
++                                .putString("slot",slot800.name).apply()
++                            EngineBridge.applyAuth(polarisContext)
++                            playerConnection.playQueue(ListQueue(title=if(liked800)"좋아요" else "빠른선곡",items=tracks.map {
++                                com.dd3boh.outertune.models.MediaMetadata(id=it.id,title=it.title,
++                                    artists=listOf(com.dd3boh.outertune.models.MediaMetadata.Artist(null,it.artist)),duration=-1,
++                                    thumbnailUrl=it.thumbnail ?: "https://i.ytimg.com/vi/"+it.id+"/hqdefault.jpg",genre=null)
++                            },startIndex=index,songPicked=true))
++                        }).padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
++                            AsyncImage(model=t.thumbnail ?: "https://i.ytimg.com/vi/"+t.id+"/hqdefault.jpg",contentDescription=null,modifier=Modifier.size(48.dp))
++                            Column(Modifier.padding(start=12.dp).weight(1f)) {
++                                Text(t.title,maxLines=1)
++                                Text(t.artist,maxLines=1,style=MaterialTheme.typography.bodySmall)
++                            }
++                        }
++                    }
++                }
++            } else {
+             val ytPicks = ytQuickPicks
+                 ?.takeIf { ytShelfShown }
+             val localPicks = quickPicks.orEmpty()
+@@ -968,6 +1028,7 @@
+                 }
+             }
+ 
++            }
+             discover?.takeIf { it.isNotEmpty() }?.let { discover ->
+                 item(key = "discover_title", contentType = HOME_TITLE) {
+                     NavigationTitle(
+--- a/app/src/main/java/com/dd3boh/outertune/ui/player/Player.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/player/Player.kt
+@@ -9,6 +9,11 @@
+ 
+ package com.dd3boh.outertune.ui.player
+ 
++import app.polaris.dualaccount.AccountStore
++import app.polaris.dualaccount.Slot
++import app.polaris.dualaccount.DualLikes702
++import com.dd3boh.outertune.playback.CarPlaybackMode704
++import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.material.icons.rounded.Lyrics
+ import com.dd3boh.outertune.playback.PlayerConnection
+ import com.dd3boh.outertune.playback.BatteryUse
+@@ -316,6 +321,22 @@
+     val repeatMode by playerConnection.repeatMode.collectAsState()
+     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
++    val likeScope800=rememberCoroutineScope()
++    val track800=mediaMetadata?.id
++    var dualSlots800 by remember { mutableStateOf(emptyList<Slot>()) }
++    var likeStates800 by remember(track800) { mutableStateOf(emptyMap<Slot,Boolean?>()) }
++    var pendingLikes800 by remember { mutableStateOf(emptySet<Slot>()) }
++    LaunchedEffect(state.isExpanded,track800) {
++        if(state.isExpanded && track800?.matches(Regex("[A-Za-z0-9_-]{11}"))==true) {
++            dualSlots800=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
++                Slot.entries.filter{AccountStore.read(context,it)!=null}
++            }
++            if(dualSlots800.isNotEmpty()) {
++                DualLikes702.refresh(context)
++                likeStates800=dualSlots800.associateWith{DualLikes702.state(it,track800)}
++            }
++        } else dualSlots800=emptyList()
++    }
+ 
+     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
+     val canSkipNext by playerConnection.canSkipNext.collectAsState()
+@@ -1023,6 +1044,31 @@
+                 )
+             }
+             val likeCircle: @Composable () -> Unit = {
++                if(dualSlots800.isNotEmpty() && track800!=null) {
++                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
++                        Slot.entries.forEach { slot ->
++                            val isR=slot==Slot.REPUSY
++                            val liked=likeStates800[slot]==true
++                            val icon=if(isR) { if(liked) R.drawable.polaris702_heart_r_on else R.drawable.polaris702_heart_r }
++                                else { if(liked) R.drawable.polaris702_heart_p_on else R.drawable.polaris702_heart_p }
++                            PlayerCircleButton(painter=painterResource(icon),contentDescription=if(isR)"yoon" else "hyo",
++                                container=MaterialTheme.colorScheme.primary,content=MaterialTheme.colorScheme.onPrimary,
++                                onClick={
++                                    if(slot in dualSlots800 && slot !in pendingLikes800) {
++                                        pendingLikes800=pendingLikes800+slot
++                                        likeScope800.launch {
++                                            val success=DualLikes702.toggle(context,slot,track800)
++                                            if(success) {
++                                                likeStates800=likeStates800+(slot to DualLikes702.state(slot,track800))
++                                                playerConnection.service.updateNotification()
++                                            } else android.widget.Toast.makeText(context,"좋아요 변경 실패",android.widget.Toast.LENGTH_SHORT).show()
++                                            pendingLikes800=pendingLikes800-slot
++                                        }
++                                    }
++                                })
++                        }
++                    }
++                } else {
+                 PlayerCircleButton(
+                     painter = painterResource(if (currentSong?.song?.liked == true) R.drawable.favorite else R.drawable.favorite_border),
+                     contentDescription = likeName(currentSong?.song?.liked == true),
+@@ -1030,6 +1076,7 @@
+                     content = MaterialTheme.colorScheme.onPrimary,
+                     onClick = playerConnection::toggleLike
+                 )
++                }
+             }
+             val menuCircle: @Composable () -> Unit = {
+                 PlayerCircleButton(
+@@ -1143,16 +1190,7 @@
+                         backdrop = buttonBackdrop,
+                         glassIntensity = glassIntensity,
+                     )
+-                    PlayerPin.LIKE -> PlayerActionSegment(
+-                        painter = painterResource(if (liked) R.drawable.favorite else R.drawable.favorite_border),
+-                        contentDescription = likeName(liked),
+-                        shape = shape,
+-                        container = MaterialTheme.colorScheme.primary,
+-                        content = MaterialTheme.colorScheme.onPrimary,
+-                        onClick = playerConnection::toggleLike,
+-                        backdrop = buttonBackdrop,
+-                        glassIntensity = glassIntensity,
+-                    )
++                    PlayerPin.LIKE -> likeCircle()
+                     PlayerPin.TIMER -> Unit
+                     PlayerPin.LYRICS -> PlayerActionSegment(
+                         painter = rememberVectorPainter(Icons.Rounded.Lyrics),
+@@ -1281,18 +1319,7 @@
+                                 glassIntensity = glassIntensity,
+                                 onClick = shareSong,
+                             )
+-                            PlayerPin.LIKE -> PlayerActionSegment(
+-                                painter = painterResource(if (liked) R.drawable.favorite else R.drawable.favorite_border),
+-                                contentDescription = likeName(liked),
+-                                shape = shape,
+-                                container = if (liked) MaterialTheme.colorScheme.primary else inactive,
+-                                filled = liked,
+-                                content = if (liked) MaterialTheme.colorScheme.onPrimary else onBackgroundColor,
+-                                width = actionWidth,
+-                                backdrop = buttonBackdrop,
+-                                glassIntensity = glassIntensity,
+-                                onClick = playerConnection::toggleLike,
+-                            )
++                            PlayerPin.LIKE -> likeCircle()
+                         }
+                     }
+                     PlayerActionSegment(
+@@ -1494,20 +1521,28 @@
+                             } else Modifier
+                         )
+                     ) {
+-                        val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
+-
++                        val mode800=CarPlaybackMode704.read(shuffleOn,repeatMode)
+                         Box(modifier = Modifier.weight(1f)) {
+                             ResizableIconButton(
+-                                icon = if (shuffleModeEnabled) R.drawable.shuffle_on else R.drawable.shuffle_off,
+-                                modifier = Modifier
+-                                    .size(transportIconSize)
+-                                    .padding(4.dp)
+-                                    .align(Alignment.Center)
+-                                    .named(shuffleName(shuffleModeEnabled)),
+-                                color = onBackgroundColor,
+-                                enabled = playerConnection.player.currentMediaItem != null,
+-                                onClick = {
+-                                    playerConnection.triggerShuffle()
++                                icon=when(mode800) {
++                                    CarPlaybackMode704.ONE -> R.drawable.repeat_one
++                                    CarPlaybackMode704.RANDOM -> R.drawable.shuffle_on
++                                    CarPlaybackMode704.LOOP -> R.drawable.repeat_on
++                                    CarPlaybackMode704.ORDERED -> R.drawable.shuffle_off
++                                },
++                                modifier=Modifier.size(transportIconSize).padding(4.dp).align(Alignment.Center).named(mode800.label),
++                                color=onBackgroundColor,
++                                enabled=playerConnection.player.currentMediaItem!=null,
++                                onClick={
++                                    val next=when(mode800) {
++                                        CarPlaybackMode704.ONE -> CarPlaybackMode704.RANDOM
++                                        CarPlaybackMode704.RANDOM -> CarPlaybackMode704.LOOP
++                                        CarPlaybackMode704.LOOP -> CarPlaybackMode704.ORDERED
++                                        CarPlaybackMode704.ORDERED -> CarPlaybackMode704.ONE
++                                    }
++                                    playerConnection.player.repeatMode=next.repeat
++                                    playerConnection.player.shuffleModeEnabled=next.shuffle
++                                    playerConnection.service.updateNotification()
+                                     haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                                 }
+                             )
+@@ -1617,24 +1652,10 @@
+ 
+                         Box(modifier = Modifier.weight(1f)) {
+                             ResizableIconButton(
+-                                icon = when (repeatMode) {
+-                                    // Off is the repeat icon greyed out, as the notification draws it (his word, 5 Nov 2026).
+-                                    REPEAT_MODE_OFF -> R.drawable.repeat_on
+-                                    REPEAT_MODE_ALL -> R.drawable.repeat_on
+-                                    REPEAT_MODE_ONE -> R.drawable.repeat_one
+-                                    else -> throw IllegalStateException()
+-                                },
+-                                modifier = Modifier
+-                                    .size(transportIconSize)
+-                                    .padding(4.dp)
+-                                    .align(Alignment.Center)
+-                                    .named(repeatName(repeatMode)),
+-                                color = if (repeatMode == REPEAT_MODE_OFF) onBackgroundColor.copy(alpha = REPEAT_OFF_ALPHA) else onBackgroundColor,
+-                                enabled = playerConnection.player.currentMediaItem != null,
+-                                onClick = {
+-                                    playerConnection.player.toggleRepeatMode()
+-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+-                                }
++                                icon=Icons.AutoMirrored.Rounded.QueueMusic,
++                                modifier=Modifier.size(transportIconSize).padding(4.dp).align(Alignment.Center).named(stringResource(R.string.queue)),
++                                color=onBackgroundColor,
++                                onClick=openQueue
+                             )
+                         }
+                     }

@@ -1,0 +1,147 @@
+--- a/app/src/main/java/com/dd3boh/outertune/playback/MediaLibrarySessionCallback.kt
++++ b/app/src/main/java/com/dd3boh/outertune/playback/MediaLibrarySessionCallback.kt
+@@ -730,6 +730,13 @@
+     private fun bassItem705():MediaItem =
+         bassRoot710().buildUpon().setMediaId(AaRoutes705.BASS).build()
+ 
++    private fun recentMusic800() =
++        (com.dd3boh.outertune.polaris.RecentMusic702.recent(context)+listOfNotNull(Polaris613Nav.lastPlayed(context)))
++            .distinctBy { it.mediaId }.take(2)
++
++    private fun recentMusicItem800(mediaId: String): MediaItem? =
++        recentMusic800().firstOrNull { it.mediaId == mediaId.removePrefix("polaris:recent-music:800/") }
++
+     private fun polaris613Home(session: MediaLibrarySession): List<MediaItem> {
+         val radio=(Polaris613Nav.recent(context)+listOfNotNull(PolarisLastSource.radioToResume(context))).distinct().take(2).mapNotNull{id->
+             val station=RadioCatalog.find(id)?:return@mapNotNull null
+@@ -738,8 +745,8 @@
+                 .setTitle("Recent Radio · "+station.title).setSubtitle(null).setArtist(null)
+                 .setExtras(style(single=MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)).build()).build()
+         }
+-        val recent=(com.dd3boh.outertune.polaris.RecentMusic702.recent(context)+listOfNotNull(Polaris613Nav.lastPlayed(context))).distinctBy{it.mediaId}.take(2)
+-        val music=recent.map{item->item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon()
++        val recent=recentMusic800()
++        val music=recent.map{item->item.buildUpon().setMediaId("polaris:recent-music:800/"+item.mediaId).setMediaMetadata(item.mediaMetadata.buildUpon()
+             .setTitle(("Recent Music · "+item.mediaMetadata.title?.toString().orEmpty()).take(100))
+             .setSubtitle(null).setArtist(null)
+             .setArtworkUri(AutoArt.uri(context,AutoArt.SONG,item.mediaId))
+@@ -870,6 +877,9 @@
+             return@future LibraryResult.ofItem(browsableMediaItem(mediaId,
+                 name,null,artwork,MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),null)
+         }
++        recentMusicItem800(mediaId)?.let { item ->
++            return@future LibraryResult.ofItem(item.buildUpon().setMediaId(mediaId).build(),null)
++        }
+         if (mediaId.startsWith("dual7/")) {
+             val item=app.polaris.dualaccount.DualCarCatalog.item(context,mediaId)
+             return@future if(item!=null) LibraryResult.ofItem(item,null) else LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+@@ -1010,6 +1020,20 @@
+             service.initQueue(onlyIfNeeded = true)
+         }
+         val mediaId = request.mediaId
++        recentMusicItem800(mediaId)?.let { saved ->
++            val id = saved.mediaId
++            val song = database.song(id).first()
++            val playable = song?.toMediaItem() ?: if (id.matches(Regex("[A-Za-z0-9_-]{11}"))) {
++                com.dd3boh.outertune.models.MediaMetadata(
++                    id = id, title = saved.mediaMetadata.title?.toString().orEmpty(),
++                    artists = listOf(com.dd3boh.outertune.models.MediaMetadata.Artist(null,
++                        saved.mediaMetadata.artist?.toString().orEmpty())),
++                    duration = -1, thumbnailUrl = saved.mediaMetadata.artworkUri?.toString(), genre = null
++                ).toMediaItem()
++            } else return null
++            PolarisErrorReport.record("AA800 recent music resolved")
++            return startExternalQueue(listOf(playable), 0, startPositionMs, "Recent Music")
++        }
+         if (mediaId.startsWith("dual7/")) {
+             val picked=app.polaris.dualaccount.DualCarCatalog.queue(context,mediaId) ?: return null
+             return startExternalQueue(picked.first.map { it.toMediaItem() },picked.second,startPositionMs,"Polaris 7 듀얼 계정")
+--- a/app/src/main/java/com/dd3boh/outertune/playback/MediaControlButtons.kt
++++ b/app/src/main/java/com/dd3boh/outertune/playback/MediaControlButtons.kt
+@@ -49,7 +49,7 @@
+      * hand: the one answer to the song that is playing, then the two that change what comes
+      * next, and last repeat, which is set once if at all.
+      */
+-    val CAR: List<MediaControlButton> = listOf(LIKE, SHUFFLE, RADIO, REPEAT)
++    val CAR: List<MediaControlButton> = listOf(LIKE, RADIO, SHUFFLE, REPEAT)
+ 
+     /** The picked buttons first, then the rest of [BEFORE] in its own order. */
+     fun layout(chosen: List<MediaControlButton>): List<MediaControlButton> {
+--- a/app/src/main/java/com/dd3boh/outertune/playback/MusicService.kt
++++ b/app/src/main/java/com/dd3boh/outertune/playback/MusicService.kt
+@@ -4292,8 +4292,8 @@
+         if (PolarisRadioSession.isRadio(player.currentMediaItem)) {
+             val currentBass712=com.dd3boh.outertune.polaris.RadioBass702.read(this)
+             val bassIcon712=when(currentBass712){
+-                com.dd3boh.outertune.polaris.RadioBass702.Level.OFF->R.drawable.polaris720_bass_off
+-                com.dd3boh.outertune.polaris.RadioBass702.Level.ON->R.drawable.polaris720_bass_on
++                com.dd3boh.outertune.polaris.RadioBass702.Level.OFF->R.drawable.polaris720_bass_on
++                com.dd3boh.outertune.polaris.RadioBass702.Level.ON->R.drawable.polaris800_alto
+             }
+             val fmLayout707=(if(carActive704 && hasSavedStream714())listOf(
+                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+@@ -4306,7 +4306,7 @@
+                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                     .setCustomIconResId(bassIcon712)
+                     .setIconUri(android.net.Uri.parse("android.resource://"+packageName+"/drawable/"+resources.getResourceEntryName(bassIcon712)))
+-                    .setDisplayName("BASS · 저음줄임: "+currentBass712.label)
++                    .setDisplayName(if(currentBass712==com.dd3boh.outertune.polaris.RadioBass702.Level.OFF) "BASS" else "ALTO")
+                     .setSessionCommand(androidx.media3.session.SessionCommand(AaRoutes705.bass714[currentBass712.ordinal],android.os.Bundle.EMPTY))
+                     .build()
+             )else emptyList()
+--- /dev/null
++++ b/app/src/main/res/drawable/polaris800_alto.xml
+@@ -0,0 +1,4 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.45" android:fillColor="#00000000" android:pathData="M12,1.7 A10.3,10.3 0,1,1 12,22.3 A10.3,10.3 0,1,1 12,1.7 Z"/>
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="0.95" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M4.2,14.3 L5.9,9.7 L7.6,14.3 M4.8,12.8 H7 M9,9.7 V14.3 H11.6 M12,9.7 H15.7 M13.85,9.7 V14.3 M18.8,9.7 A1.9,2.3 0,1,1 18.8,14.3 A1.9,2.3 0,1,1 18.8,9.7"/>
++</vector>
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -55,8 +55,8 @@
+         resourceConfigurations += listOf("en", "ko")
+         minSdk = 24
+         targetSdk = 36
+-        versionCode = 100721
+-        versionName = "7.21"
++        versionCode = 100800
++        versionName = "8.0"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+         // Obfuscated, not encrypted, and the difference matters. Anything the app can read, so
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -52,7 +52,7 @@
+         android:fullBackupContent="false"
+         android:appCategory="audio"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="Polaris 7.21"
++        android:label="Polaris 8.0"
+         android:roundIcon="@mipmap/ic_launcher_round"
+         android:supportsRtl="true" tools:replace="android:supportsRtl"
+         android:theme="@style/Theme.OuterTune"
+@@ -84,7 +84,7 @@
+                 tools:node="remove" />
+         </provider>
+         <activity
+-            android:name=".MainActivity" android:label="Polaris 7.21"
++            android:name=".MainActivity" android:label="Polaris 8.0"
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+             android:exported="true"
+             android:launchMode="singleTask"
+@@ -405,7 +405,7 @@
+         android:grantUriPermissions="true" />
+     
+         <activity android:name="app.polaris.dualaccount.MainActivity"
+-            android:label="Polaris 7.21 · 듀얼 계정" android:exported="false"
++            android:label="Polaris 8.0 · 듀얼 계정" android:exported="false"
+             android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
+         <activity android:name="app.polaris.dualaccount.RepusyLogin" android:process=":repusylogin"
+             android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
+--- a/app/src/main/res/values/app_name.xml
++++ b/app/src/main/res/values/app_name.xml
+@@ -1 +1 @@
+-<resources><string name="app_name">Polaris 7.21</string></resources>
+\ No newline at end of file
++<resources><string name="app_name">Polaris 8.0</string></resources>
+\ No newline at end of file

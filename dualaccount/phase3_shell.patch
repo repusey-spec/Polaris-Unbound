@@ -1,0 +1,516 @@
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/Screens.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/Screens.kt
+@@ -18,6 +18,7 @@
+ import androidx.compose.material.icons.rounded.LibraryMusic
+ import androidx.compose.material.icons.rounded.MusicNote
+ import androidx.compose.material.icons.rounded.Person
++import androidx.compose.material.icons.rounded.Radio
+ import androidx.compose.runtime.Immutable
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import com.dd3boh.outertune.R
+@@ -30,11 +31,12 @@
+ ) {
+     data object Home : Screens(R.string.home, Icons.Rounded.Home, "home")
+     data object Songs : Screens(R.string.songs, Icons.Rounded.MusicNote, "songs")
+-    data object Folders : Screens(R.string.folders, Icons.Rounded.Folder, "folders")
++    data object Folders : Screens(R.string.polaris_phone_mp3, Icons.Rounded.Folder, "folders")
+     data object Artists : Screens(R.string.artists, Icons.Rounded.Person, "artists")
+     data object Albums : Screens(R.string.albums, Icons.Rounded.Album, "albums")
+     data object Playlists : Screens(R.string.playlists, Icons.AutoMirrored.Rounded.QueueMusic, "playlists")
+-    data object Library : Screens(R.string.library, Icons.Rounded.LibraryMusic, "library")
++    data object Radio : Screens(R.string.polaris_radio_tab, Icons.Rounded.Radio, "polaris_radio")
++    data object Library : Screens(R.string.polaris_streaming_tab, Icons.Rounded.LibraryMusic, "library")
+ 
+     enum class LibraryFilter {
+         ALL, ALBUMS, ARTISTS, PLAYLISTS, SONGS, FOLDERS, CACHED
+@@ -66,8 +68,10 @@
+             Artists to 'A',
+             Albums to 'B',
+             Playlists to 'L',
+-            Library to 'M'
++            Library to 'M', Radio to 'R'
+         )
++
++        val polarisTabs = listOf(Home, Radio, Library, Folders)
+ 
+         fun getAllScreens() = screenPairs.map { it.first }
+ 
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -346,4 +346,11 @@
+     <string name="crash_report_copy">Copy</string>
+     <string name="crash_report_dismiss">Dismiss</string>
+     <string name="crash_report_copied">Error copied</string>
++    <string name="polaris_radio_tab">Radio</string>
++    <string name="polaris_streaming_tab">Streaming</string>
++    <string name="polaris_phone_mp3">Phone MP3</string>
++    <string name="polaris_history">Playback history</string>
++    <string name="polaris_local_music">Local music</string>
++    <string name="polaris_voice_search">Voice search</string>
++    <string name="polaris_vpn_failed">VPN failed</string>
+ </resources>
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -277,4 +277,11 @@
+     <string name="crash_report_copy">복사</string>
+     <string name="crash_report_dismiss">닫기</string>
+     <string name="crash_report_copied">오류 정보가 복사되었습니다</string>
++    <string name="polaris_radio_tab">라디오</string>
++    <string name="polaris_streaming_tab">스트리밍</string>
++    <string name="polaris_phone_mp3">폰 MP3</string>
++    <string name="polaris_history">재생기록</string>
++    <string name="polaris_local_music">로컬음악</string>
++    <string name="polaris_voice_search">음성 검색</string>
++    <string name="polaris_vpn_failed">VPN 실패</string>
+ </resources>
+--- a/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
++++ b/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
+@@ -948,7 +948,7 @@
+             val slimNav = slimNavPreference ||
+                     windowSizeClass.windowHeightSizeClass == WindowHeightSizeClass.COMPACT
+             val (enabledTabs) = rememberPreference(EnabledTabsKey, defaultValue = DEFAULT_ENABLED_TABS)
+-            val navigationItems = Screens.getScreens(enabledTabs)
++            val navigationItems = Screens.polarisTabs
+             // One size for the tabs' names, in the bar or in the rail: see TabLabel.
+             val tabNames = remember { SameTextSize() }
+             val (defaultOpenTab, onDefaultOpenTabChange) = rememberPreference(
+@@ -1991,6 +1991,8 @@
+                         val polarisRadioTab = navBackStackEntry?.destination?.route == "polaris_radio"
+                         val polarisConnection = playerConnection
+                         val polarisStation by rememberPolarisStation(polarisConnection)
++                        var radioFull by rememberSaveable { mutableStateOf(false) }
++                        LaunchedEffect(polarisStation) { if (polarisStation == null) radioFull = false }
+                         var contentHasFocus by remember { mutableStateOf(false) }
+                         val selectedTabFocus = remember { FocusRequester() }
+                         val onTabRoot by remember(navigationItems) {
+@@ -2009,7 +2011,7 @@
+                             val navHost: @Composable() (() -> Unit) = @Composable {
+                                 NavHost(
+                                     navController = navController,
+-                                    startDestination = (Screens.getAllScreens()
++                                    startDestination = (Screens.polarisTabs
+                                         .find { it.route == defaultOpenTab })?.route
+                                         ?: Screens.Home.route,
+                                     enterTransition = {
+@@ -2102,16 +2104,14 @@
+                                         onAutoBlockerNoteDone = autoBlockerNoteDone,
+                                         appScope = coroutineScope,
+                                     )
+-                                    composable("polaris_radio") { PolarisRadioScreen(navController) }
++                                    composable("polaris_radio") { PolarisRadioScreen(navController) { radioFull = true } }
++                                    // Restore old process navigation without showing the former AA dashboard.
+                                     composable("polaris_stream") {
+-                                        if (android.os.Build.VERSION.SDK_INT >= 28) {
+-                                            app.polaris.dualaccount.PolarisStreaming701(
+-                                                connection = polarisConnection,
+-                                                openLibrary = { navController.navigate(Screens.Library.route) },
+-                                                openSettings = { navController.navigate("settings") }
+-                                            )
+-                                        } else {
+-                                            androidx.compose.material3.Text("듀얼 계정은 Android 9 이상에서 지원됩니다.")
++                                        LaunchedEffect(Unit) {
++                                            navController.navigate(Screens.Library.route) {
++                                                popUpTo("polaris_stream") { inclusive = true }
++                                                launchSingleTop = true
++                                            }
+                                         }
+                                     }
+                                 }
+@@ -2410,7 +2410,7 @@
+                             Box(
+                                 modifier = Modifier
+                                     .fillMaxSize()
+-                                    .padding(top = if (oobeStatus >= OOBE_VERSION) 64.dp else 0.dp)
++                                    .padding(top = if (oobeStatus >= OOBE_VERSION) 44.dp else 0.dp)
+                                     .then(
+                                         // Not recorded while the glass is still (Saver): no panel reads it then.
+                                         if (navGlass && !glassStill) {
+@@ -2472,7 +2472,7 @@
+                                 )
+ 
+                                 if (!useNavRail) {
+-                                    if (!polarisRadioTab) navbar()
++                                    if (!radioFull) navbar()
+                                     BackHandler(
+                                         enabled = contentHasFocus && onTabRoot && !searchActive &&
+                                                 LocalInputModeManager.current.inputMode == InputMode.Keyboard
+@@ -2480,27 +2480,22 @@
+                                         runCatching { selectedTabFocus.requestFocus() }
+                                     }
+                                 } else {
+-                                    if (!polarisRadioTab) navRail(if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.BottomEnd else Alignment.BottomStart)
++                                    if (!radioFull) navRail(if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.BottomEnd else Alignment.BottomStart)
+                                 }
+                             }
+                             bottomSheetMenu()
+                             if (oobeStatus >= OOBE_VERSION && !onSetupWizard) {
+-                                PolarisTopTabs(polarisRadioTab) { radio ->
+-                                    searchActive = false
+-                                    if (radio && !polarisRadioTab) navController.navigate("polaris_radio") { launchSingleTop = true }
+-                                    else if (!radio && navBackStackEntry?.destination?.route != "polaris_stream") {
+-                                        if (android.os.Build.VERSION.SDK_INT >= 28) {
+-                                            if (!navController.popBackStack("polaris_stream", false)) {
+-                                                navController.navigate("polaris_stream") { launchSingleTop = true }
+-                                            }
+-                                        } else if (polarisRadioTab && !navController.popBackStack()) {
+-                                            navController.navigate(Screens.Home.route) { launchSingleTop = true }
+-                                        }
++                                if (polarisStation != null && polarisConnection != null) {
++                                    val radioState by polarisConnection.playbackState.collectAsState()
++                                    if (radioFull) {
++                                        BackHandler { radioFull = false }
++                                        PolarisRadioFullPlayer(polarisStation!!, polarisConnection) { radioFull = false }
++                                    } else if (radioState != androidx.media3.common.Player.STATE_IDLE &&
++                                        radioState != androidx.media3.common.Player.STATE_ENDED) {
++                                        PolarisRadioMini(polarisStation!!, polarisConnection, if (useNavRail) 0.dp else NavigationBarHeight) { radioFull = true }
+                                     }
+                                 }
+-                                if (polarisStation != null && polarisConnection != null) {
+-                                    PolarisRadioMini(polarisStation!!, polarisConnection)
+-                                }
++                                PolarisVpnStatus800(polarisConnection)
+                             }
+ 
+ 
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
+@@ -12,7 +12,7 @@
+ 
+ /** The original 4 x 4 Polaris preset view; the native InterTune pages are separate. */
+ @Composable
+-fun PolarisRadioScreen(navController: NavHostController) {
++fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+     val context=LocalContext.current
+     val connection=LocalPlayerConnection.current
+     val scope=rememberCoroutineScope()
+@@ -29,7 +29,7 @@
+                     // Queue URIs are resolved on the media loader, never on the UI thread.
+                     val player=connection?.takeIf{it.isAlive}?.player ?: throw IllegalStateException("재생 서비스 연결 중입니다.")
+                     PolarisRadioPlaylist.set(player,context,PolarisRadioRequests.queueItem(id))
+-                    player.prepare();player.play()
++                    player.prepare();player.play();onOpen()
+                 } catch(e:CancellationException){throw e}
+                 catch(e:Exception){error="라디오 재생 실패: ${e.javaClass.simpleName}";PolarisErrorReport.record("radio-select-failed class=${e.javaClass.simpleName}")}
+             }
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
+@@ -13,6 +13,7 @@
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.statusBarsPadding
+ import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
+@@ -95,7 +96,7 @@
+             modifier = Modifier
+                 .fillMaxSize()
+                 .verticalScroll(rememberScrollState())
+-                .padding(horizontal = 24.dp, vertical = 24.dp),
++                .statusBarsPadding().padding(top = 44.dp).padding(horizontal = 24.dp, vertical = 24.dp),
+         ) {
+             Row(
+                 modifier = Modifier.fillMaxWidth(),
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
+@@ -1,6 +1,25 @@
+ package com.dd3boh.outertune.polaris
+ 
+ import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.SwapHoriz
++import androidx.compose.material.icons.rounded.Refresh
++import com.windscribe.vpn.backend.VPNState
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
++import okhttp3.Request
++import okhttp3.Call
++import java.util.concurrent.TimeUnit
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.shape.RoundedCornerShape
+@@ -19,40 +38,97 @@
+ import androidx.media3.common.Player
+ import com.dd3boh.outertune.playback.PlayerConnection
+ 
++// Country lookup is display-only and can never change the verified route or restart the VPN.
++private suspend fun country800(factory: Call.Factory, ip: String): String = withContext(Dispatchers.IO) {
++    try {
++        val call = factory.newCall(Request.Builder().url("https://www.cloudflare.com/cdn-cgi/trace").build())
++        call.timeout().timeout(5, TimeUnit.SECONDS)
++        call.execute().use { response ->
++            val fields = response.body?.string().orEmpty().lineSequence()
++                .mapNotNull { val i = it.indexOf('='); if (i > 0) it.substring(0,i) to it.substring(i+1) else null }.toMap()
++            if (response.isSuccessful && fields["ip"] == ip) fields["loc"]?.takeIf { it.matches(Regex("[A-Z]{2}")) } ?: "--" else "--"
++        }
++    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
++      catch (_: Exception) { "--" }
++}
++
+ @Composable
+-fun PolarisTopTabs(radio: Boolean,onSelect:(Boolean)->Unit) {
++fun PolarisVpnStatus800(connection: PlayerConnection?) {
++    val context = LocalContext.current
++    val core = com.windscribe.vpn.Windscribe.appContext
+     val factories by PolarisRouteIpProbe.factories.collectAsState()
+-    val vpnState by com.windscribe.vpn.Windscribe.appContext.vpnConnectionStateManager.state.collectAsState()
++    val healthy by PolarisRouteIpProbe.healthy.collectAsState()
++    val vpn by core.vpnConnectionStateManager.state.collectAsState()
++    val prefs = remember(context) { context.getSharedPreferences("polaris_vpn_631", 0) }
++    var wanted by remember { mutableStateOf(false) }
++    var failed by remember { mutableStateOf(false) }
+     var refresh by remember { mutableIntStateOf(0) }
+-    var radioIp by remember { mutableStateOf("서비스 연결 중") }
+-    var musicIp by remember { mutableStateOf("서비스 연결 중") }
+-    LaunchedEffect(factories, vpnState.status, radio, refresh) {
++    var refreshing by remember { mutableStateOf(false) }
++    var radio by remember { mutableStateOf("--") }
++    var music by remember { mutableStateOf("--") }
++    var radioCountry by remember { mutableStateOf("--") }
++    var musicCountry by remember { mutableStateOf("--") }
++    LaunchedEffect(Unit) {
++        while (true) {
++            wanted = core.preference.globalUserConnectionPreference && !prefs.getBoolean("proxy_only", false)
++            delay(1000)
++        }
++    }
++    LaunchedEffect(wanted, healthy, vpn.status) {
++        failed = false
++        if (wanted && !healthy) {
++            delay(if (vpn.status == VPNState.Status.Connected) 30_000 else 20_000)
++            failed = true
++        }
++    }
++    LaunchedEffect(factories, vpn.status, healthy, refresh) {
+         val pair = factories
+         if (pair == null) {
+-            radioIp = "서비스 연결 중"
+-            musicIp = "서비스 연결 중"
+-        } else {
+-            radioIp = "IP 측정 중"
+-            musicIp = "IP 측정 중"
+-            val (r, m) = PolarisRouteIpProbe.measure(pair)
+-            radioIp = r.ip ?: "IP 확인 실패"
+-            musicIp = m.ip ?: "IP 확인 실패"
+-            PolarisVpnReport.note("IPv4 probe: radio=" + (r.ip ?: r.failure) +
+-                "; music HTTP=" + (m.ip ?: m.failure) + "; VPN=" + vpnState.status)
+-        }
+-    }
+-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=12.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+-        listOf(true to "Radio",false to "Streaming").forEach{(value,label)->
+-            Button(modifier=Modifier.weight(1f),onClick={onSelect(value); refresh++},
+-                contentPadding=PaddingValues(horizontal=4.dp,vertical=4.dp),
+-                colors=ButtonDefaults.buttonColors(
+-                containerColor=if(radio==value)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+-                contentColor=if(radio==value)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+-            )){
+-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+-                    Text(label)
+-                    Text(if(value)radioIp else musicIp, fontSize=10.sp, maxLines=1)
+-                }
++            radio = "--"; music = "--"; radioCountry = "--"; musicCountry = "--"
++            refreshing = false
++            return@LaunchedEffect
++        }
++        while (true) {
++            val (r,m) = PolarisRouteIpProbe.measure(pair)
++            val ri = r.ip
++            val mi = m.ip
++            if (ri == null) { radio = "--"; radioCountry = "--" }
++            if (mi == null) { music = "--"; musicCountry = "--" }
++            coroutineScope {
++                val rc = async { if (ri != null && (ri != radio || radioCountry == "--")) country800(pair.radio,ri) else radioCountry }
++                val mc = async { if (mi != null && (mi != music || musicCountry == "--")) country800(pair.music,mi) else musicCountry }
++                radio = ri ?: "--"; music = mi ?: "--"
++                radioCountry = rc.await(); musicCountry = mc.await()
++            }
++            refreshing = false
++            delay(60_000)
++        }
++    }
++    val color = when {
++        failed -> Color(0xFFB3261E)
++        healthy && !refreshing -> Color(0xFF087F50)
++        wanted || refreshing -> Color(0xFF946300)
++        else -> MaterialTheme.colorScheme.onSurfaceVariant
++    }
++    Box(Modifier.fillMaxSize()) {
++        if (failed) {
++            Box(Modifier.fillMaxSize().background(color.copy(alpha=.16f)).border(5.dp,color))
++            Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top=48.dp), color=MaterialTheme.colorScheme.surface, shape=RoundedCornerShape(12.dp)) {
++                Text(stringResource(R.string.polaris_vpn_failed),Modifier.padding(horizontal=18.dp,vertical=8.dp),color=color,style=MaterialTheme.typography.titleLarge)
++            }
++        }
++        Surface(
++            modifier=Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
++                .padding(horizontal=8.dp,vertical=4.dp).height(36.dp)
++                .clickable { refreshing=true; refresh++; connection?.service?.manualVpnRefresh715() },
++            color=color.copy(alpha=.10f), shape=RoundedCornerShape(18.dp)
++        ) {
++            Row(Modifier.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
++                Text("VPN",color=color,fontSize=11.sp)
++                Text("$radio $radioCountry",Modifier.weight(1f),color=color,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
++                Icon(Icons.Rounded.SwapHoriz,null,Modifier.size(18.dp),tint=color)
++                Text("$music $musicCountry",Modifier.weight(1f),color=color,fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
++                Icon(Icons.Rounded.Refresh,contentDescription="VPN",modifier=Modifier.size(18.dp),tint=color)
+             }
+         }
+     }
+@@ -71,8 +147,7 @@
+     return result
+ }
+ @Composable
+-fun PolarisRadioMini(station:String,connection:PlayerConnection) {
+-    var full by remember(station){mutableStateOf(false)}
++fun PolarisRadioMini(station:String,connection:PlayerConnection,bottom: Dp,onOpen: () -> Unit) {
+     val context=LocalContext.current
+     val playing by connection.isPlaying.collectAsState()
+     var title by remember(station){mutableStateOf(PolarisRadioMetadata.title(station))}
+@@ -84,7 +159,7 @@
+         onDispose{connection.player.removeListener(listener)}
+     }
+     Box(Modifier.fillMaxSize()){
+-        Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).fillMaxWidth().clickable{full=true},shape=RoundedCornerShape(28.dp),tonalElevation=8.dp,shadowElevation=4.dp){
++        Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=bottom).padding(12.dp).fillMaxWidth().clickable(onClick=onOpen),shape=RoundedCornerShape(28.dp),tonalElevation=8.dp,shadowElevation=4.dp){
+             Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+                 Image(remember(station){StationArt.bitmap(context,station,256).asImageBitmap()},null,Modifier.size(56.dp))
+                 Text(title,Modifier.weight(1f).padding(horizontal=8.dp),maxLines=2)
+@@ -125,9 +200,5 @@
+                 }
+             }
+         }
+-        if(full) {
+-            androidx.activity.compose.BackHandler{full=false}
+-            PolarisRadioFullPlayer(station,connection){full=false}
+-        }
+-    }
+-}
++    }
++}
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/search/SearchScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/search/SearchScreen.kt
+@@ -17,6 +17,11 @@
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.union
+ import androidx.compose.foundation.shape.CircleShape
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import android.content.Intent
++import android.speech.RecognizerIntent
++import androidx.compose.material.icons.rounded.Mic
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+ import androidx.compose.material.icons.rounded.Close
+@@ -116,7 +121,7 @@
+     var searchSource by rememberEnumPreference(SearchSourceKey, SearchSource.ONLINE)
+     val updateAvailable by rememberPreference(UpdateAvailableKey, defaultValue = false)
+ 
+-    val navigationItems = remember { Screens.getScreens(enabledTabs) }
++    val navigationItems = Screens.polarisTabs
+     val searchBarFocusRequester = remember { FocusRequester() }
+     val snackbarHostState = remember { SnackbarHostState() }
+ 
+@@ -145,6 +150,15 @@
+         }
+     }
+ 
++    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
++        val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
++        if (result.resultCode == android.app.Activity.RESULT_OK && text.isNotBlank()) {
++            searchSource = SearchSource.ONLINE
++            onSearchActiveChange(false)
++            navController.navigate("search/${text.urlEncode()}" + SearchFilters.routeSuffix(null))
++            if (context.dataStore[PauseSearchHistoryKey] != true) database.query { insert(SearchHistory(query = text)) }
++        }
++    }
+     val onSearch: (String) -> Unit = {
+         if (it.isNotEmpty()) {
+             if (searchSource == SearchSource.LOCAL) {
+@@ -287,14 +301,19 @@
+                             modifier = Modifier
+                                 .size(48.dp)
+                                 .clip(CircleShape)
+-                                .tourTarget(Tour.SETTINGS)
+                                 .clickable {
+-                                    navController.navigate("settings")
++                                    try {
++                                        voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
++                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
++                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag()))
++                                    } catch (_: android.content.ActivityNotFoundException) {
++                                        coroutineScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.polaris_voice_search)) }
++                                    }
+                                 }
+                         ) {
+                             Icon(
+-                                imageVector = Icons.Rounded.Settings,
+-                                contentDescription = stringResource(R.string.settings)
++                                imageVector = Icons.Rounded.Mic,
++                                contentDescription = stringResource(R.string.polaris_voice_search)
+                             )
+                         }
+                     }
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/HomeScreen.kt
+@@ -70,6 +70,7 @@
+ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+ import androidx.compose.material.icons.rounded.Casino
+ import androidx.compose.material.icons.rounded.History
++import androidx.compose.material.icons.rounded.Settings
+ import androidx.compose.material.icons.rounded.Person
+ import androidx.compose.material.icons.rounded.SdCard
+ import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -633,7 +634,7 @@
+                     // One size for the four titles: the smallest that any of them needs.
+                     val titleSize = remember { SameTextSize() }
+                     NavigationTile(
+-                        title = stringResource(R.string.history),
++                        title = stringResource(R.string.polaris_history),
+                         icon = Icons.Rounded.History,
+                         onClick = { navController.navigate("history") },
+                         modifier = tile.tourTarget(Tour.HISTORY),
+@@ -641,18 +642,9 @@
+                         titleSize = titleSize,
+                     )
+ 
+-                    NavigationTile(
+-                        title = stringResource(R.string.stats),
+-                        icon = Icons.AutoMirrored.Rounded.TrendingUp,
+-                        onClick = { navController.navigate("stats") },
+-                        modifier = tile,
+-                        beside = tilesBeside,
+-                        titleSize = titleSize,
+-                    )
+-
+                     if (localLibEnable) {
+                         NavigationTile(
+-                            title = stringResource(R.string.scanner_local_title),
++                            title = stringResource(R.string.polaris_local_music),
+                             icon = Icons.Rounded.SdCard,
+                             onClick = {
+                                 navController.navigate("settings/local")
+@@ -670,6 +662,14 @@
+                             navController.navigate("account")
+                         },
+                         modifier = tile,
++                        beside = tilesBeside,
++                        titleSize = titleSize,
++                    )
++                    NavigationTile(
++                        title = stringResource(R.string.settings),
++                        icon = Icons.Rounded.Settings,
++                        onClick = { navController.navigate("settings") },
++                        modifier = tile.tourTarget(Tour.SETTINGS),
+                         beside = tilesBeside,
+                         titleSize = titleSize,
+                     )

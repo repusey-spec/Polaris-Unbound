@@ -1,0 +1,23 @@
+--- a/app/src/main/java/com/dd3boh/outertune/ui/screens/search/SearchScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/ui/screens/search/SearchScreen.kt
+@@ -20,6 +20,7 @@
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+ import android.content.Intent
++import kotlinx.coroutines.launch
+ import android.speech.RecognizerIntent
+ import androidx.compose.material.icons.rounded.Mic
+ import androidx.compose.material.icons.Icons
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisShell.kt
+@@ -97,8 +97,9 @@
+             coroutineScope {
+                 val rc = async { if (ri != null && (ri != radio || radioCountry == "--")) country800(pair.radio,ri) else radioCountry }
+                 val mc = async { if (mi != null && (mi != music || musicCountry == "--")) country800(pair.music,mi) else musicCountry }
++                val newRadioCountry = rc.await(); val newMusicCountry = mc.await()
+                 radio = ri ?: "--"; music = mi ?: "--"
+-                radioCountry = rc.await(); musicCountry = mc.await()
++                radioCountry = newRadioCountry; musicCountry = newMusicCountry
+             }
+             refreshing = false
+             delay(60_000)

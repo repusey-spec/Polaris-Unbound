@@ -1,0 +1,248 @@
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioScreen.kt
+@@ -1,40 +1,157 @@
+ package com.dd3boh.outertune.polaris
+ 
++import android.content.Context
++import android.content.SharedPreferences
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Favorite
++import androidx.compose.material.icons.rounded.FavoriteBorder
+ import androidx.compose.material3.*
+ import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.navigation.NavHostController
+ import com.dd3boh.outertune.LocalPlayerConnection
+ import kotlinx.coroutines.*
+ 
+-/** The original 4 x 4 Polaris preset view; the native InterTune pages are separate. */
++internal object PolarisRadioUi800 {
++    fun prefs(context: Context) = context.getSharedPreferences("polaris_radio_ui_800", Context.MODE_PRIVATE)
++    fun favorites(context: Context): Set<String> =
++        prefs(context).getStringSet("favorites", emptySet()).orEmpty().filter { RadioCatalog.find(it) != null }.toSet()
++    fun toggle(context: Context, id: String) {
++        if (RadioCatalog.find(id) == null) return
++        val set = favorites(context).toMutableSet()
++        if (!set.add(id)) set.remove(id)
++        prefs(context).edit().putStringSet("favorites",set).apply()
++    }
++}
++@Composable
++internal fun rememberRadioFavorites800(context: Context): State<Set<String>> {
++    val state = remember { mutableStateOf(PolarisRadioUi800.favorites(context)) }
++    DisposableEffect(context) {
++        val prefs = PolarisRadioUi800.prefs(context)
++        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
++            if (key == "favorites") state.value = PolarisRadioUi800.favorites(context)
++        }
++        prefs.registerOnSharedPreferenceChangeListener(listener)
++        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
++    }
++    return state
++}
++
+ @Composable
+ fun PolarisRadioScreen(navController: NavHostController, onOpen: () -> Unit) {
+-    val context=LocalContext.current
+-    val connection=LocalPlayerConnection.current
+-    val scope=rememberCoroutineScope()
+-    val layout=remember(context){PolarisRadioLayout(context)}
++    val context = LocalContext.current
++    val connection = LocalPlayerConnection.current
++    val prefs = remember { PolarisRadioUi800.prefs(context) }
++    val scope = rememberCoroutineScope()
++    val favorites by rememberRadioFavorites800(context)
++    var favoriteTab by remember { mutableStateOf(prefs.getBoolean("favorite_tab",false)) }
++    var region by remember { mutableStateOf(prefs.getString("region","KR") ?: "KR") }
++    var recent by remember { mutableStateOf(Polaris613Nav.recent(context)) }
++    var captions by remember { mutableStateOf(emptyMap<String,String>()) }
+     var error by remember { mutableStateOf<String?>(null) }
+     var selectionJob by remember { mutableStateOf<Job?>(null) }
+-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=12.dp,vertical=8.dp)) {
+-        error?.let { Text(it) }
+-        PolarisRadioGrid(layout) { id ->
+-            selectionJob?.cancel()
+-            selectionJob=scope.launch {
+-                error=null
+-                try {
+-                    // Queue URIs are resolved on the media loader, never on the UI thread.
+-                    val player=connection?.takeIf{it.isAlive}?.player ?: throw IllegalStateException("재생 서비스 연결 중입니다.")
+-                    PolarisRadioPlaylist.set(player,context,PolarisRadioRequests.queueItem(id))
+-                    player.prepare();player.play();onOpen()
+-                } catch(e:CancellationException){throw e}
+-                catch(e:Exception){error="라디오 재생 실패: ${e.javaClass.simpleName}";PolarisErrorReport.record("radio-select-failed class=${e.javaClass.simpleName}")}
++    val current by rememberPolarisStation(connection)
++    // Existing service fetches the programme data. Re-read its cache rather than
++    // opening a second set of schedule connections; invalidate expired time slots.
++    LaunchedEffect(Unit) {
++        while (true) {
++            captions = withContext(Dispatchers.IO) {
++                RadioCatalog.stations.associate { station ->
++                    val cached = CurrentProgramResolver.cached(context,station.id)
++                    val valid = cached?.takeIf { CurrentProgramResolver.isCurrentNow(station.id,it) }
++                    val title = valid?.program?.takeIf { it.isNotBlank() && it != station.title }
++                    val time = if (CurrentProgramResolver.hasLocalClock(station.id))
++                        CurrentProgramResolver.localClockLabel(station.id) else valid?.startLabel
++                    station.id to listOfNotNull(time?.takeIf { it.isNotBlank() },title).joinToString(" · ")
++                }
++            }
++            recent = Polaris613Nav.recent(context)
++            delay(5000L)
++        }
++    }
++    val play: (String) -> Unit = { id ->
++        selectionJob?.cancel()
++        selectionJob = scope.launch {
++            error = null
++            try {
++                val player = connection?.takeIf { it.isAlive }?.player ?: throw IllegalStateException("재생 서비스 연결 중입니다.")
++                PolarisRadioPlaylist.set(player,context,PolarisRadioRequests.queueItem(id))
++                player.prepare(); player.play()
++                Polaris613Nav.remember(context,id)
++                recent = Polaris613Nav.recent(context)
++                onOpen()
++            } catch (e: CancellationException) { throw e }
++              catch (e: Exception) {
++                error = "라디오 재생 실패: ${e.javaClass.simpleName}"
++                PolarisErrorReport.record("radio-select-failed class=${e.javaClass.simpleName}")
+             }
+         }
+-        TextButton(onClick={context.startActivity(android.content.Intent(context, PolarisVpnActivity::class.java))}){Text("VPN 설정")}
+-        TextButton(onClick={PolarisErrorReport.open(context)}){Text("오류리포트 보기 · TXT 공유")}
++    }
++    val stations = RadioCatalog.stations.filter { if (favoriteTab) it.id in favorites else it.region == region }
++    LazyColumn(
++        modifier = Modifier.fillMaxSize().statusBarsPadding(),
++        contentPadding = PaddingValues(start=16.dp,end=16.dp,top=8.dp,bottom=if(current!=null) 172.dp else 88.dp),
++        verticalArrangement = Arrangement.spacedBy(10.dp),
++    ) {
++        item {
++            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
++                listOf(false to "방송채널",true to "자주듣는채널").forEach { (value,label) ->
++                    FilterChip(selected=favoriteTab==value,onClick={favoriteTab=value;prefs.edit().putBoolean("favorite_tab",value).apply()},
++                        label={Text(label)},modifier=Modifier.weight(1f))
++                }
++            }
++        }
++        if (recent.isNotEmpty()) {
++            item { Text("최근방송국",style=MaterialTheme.typography.titleMedium) }
++            item {
++                LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
++                    items(recent,key={it}) { id ->
++                        val station = RadioCatalog.find(id)
++                        if (station != null) Column(Modifier.width(78.dp).clickable { play(id) },horizontalAlignment=Alignment.CenterHorizontally) {
++                            Image(remember(id) { StationArt.bitmap(context,id,128).asImageBitmap() },station.title,Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)))
++                            Text(station.title,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis)
++                        }
++                    }
++                }
++            }
++        }
++        if (!favoriteTab) item {
++            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
++                listOf("KR" to "국내","LA" to "LA","SF" to "SF","NY" to "NY").forEach { (value,label) ->
++                    FilterChip(selected=region==value,onClick={region=value;prefs.edit().putString("region",value).apply()},label={Text(label)},modifier=Modifier.weight(1f))
++                }
++            }
++        }
++        error?.let { message -> item { Text(message,color=MaterialTheme.colorScheme.error) } }
++        if (stations.isEmpty()) item { Text("자주 듣는 방송의 하트를 눌러 추가하세요.",style=MaterialTheme.typography.bodyMedium) }
++        items(stations,key={it.id}) { station ->
++            val id = station.id
++            val selected = current == id
++            Surface(shape=RoundedCornerShape(18.dp),color=if(selected)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
++                Row(Modifier.fillMaxWidth().clickable { play(id) }.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
++                    Image(remember(id) { StationArt.bitmap(context,id,160).asImageBitmap() },station.title,Modifier.size(66.dp).clip(RoundedCornerShape(12.dp)))
++                    Column(Modifier.weight(1f).padding(horizontal=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
++                        Text(station.title,style=MaterialTheme.typography.titleMedium)
++                        Text(captions[id].orEmpty().ifBlank { "LIVE RADIO" },style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2)
++                    }
++                    IconButton(onClick={PolarisRadioUi800.toggle(context,id)}) {
++                        Icon(if(id in favorites)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,"자주듣는채널",tint=if(id in favorites)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
++                    }
++                }
++            }
++        }
+     }
+ }
+--- a/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
++++ b/app/src/main/java/com/dd3boh/outertune/polaris/PolarisRadioFullPlayer.kt
+@@ -21,6 +21,10 @@
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Button
+ import androidx.compose.material3.ButtonDefaults
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Favorite
++import androidx.compose.material.icons.rounded.FavoriteBorder
++import androidx.compose.material3.IconButton
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+@@ -72,6 +76,8 @@
+     val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
+     val playbackState by playerConnection.playbackState.collectAsStateWithLifecycle()
+     var programme by remember(stationId) { mutableStateOf("LIVE RADIO") }
++    var programTime by remember(stationId) { mutableStateOf("") }
++    val favorites by rememberRadioFavorites800(context)
+ 
+     LaunchedEffect(stationId) {
+         val cached = CurrentProgramResolver.cached(context, stationId)
+@@ -79,8 +85,11 @@
+         programme = cached?.program?.takeIf { !it.isNullOrBlank() && it != stationName } ?: "LIVE RADIO"
+         while (true) {
+             val resolved = CurrentProgramResolver.cached(context, stationId)
++                ?.takeIf { CurrentProgramResolver.isCurrentNow(stationId,it) }
++            programTime = if (CurrentProgramResolver.hasLocalClock(stationId))
++                CurrentProgramResolver.localClockLabel(stationId) else resolved?.startLabel.orEmpty()
+             programme = resolved?.program?.takeIf { it.isNotBlank() && it != stationName } ?: "LIVE RADIO"
+-            delay(CurrentProgramResolver.nextRefreshDelay(stationId, resolved ?: cached))
++            delay(5000L)
+         }
+     }
+ 
+@@ -115,7 +124,12 @@
+                         color = colors.primary,
+                     )
+                 }
+-                TextButton(onClick = onClose) { Text("닫기") }
++                Row(verticalAlignment=Alignment.CenterVertically) {
++                    IconButton(onClick={PolarisRadioUi800.toggle(context,stationId)}) {
++                        Icon(if(stationId in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,"자주듣는채널")
++                    }
++                    TextButton(onClick = onClose) { Text("닫기") }
++                }
+             }
+ 
+             Spacer(modifier = Modifier.height(24.dp))
+@@ -124,7 +138,7 @@
+                 shape = RoundedCornerShape(28.dp),
+                 color = colors.surfaceContainer,
+                 shadowElevation = 8.dp,
+-                modifier = Modifier.widthIn(max = 332.dp).fillMaxWidth().aspectRatio(1f),
++                modifier = Modifier.widthIn(max = 196.dp).fillMaxWidth().aspectRatio(1f),
+             ) {
+                 Image(
+                     bitmap = stationArt,
+@@ -151,7 +165,8 @@
+                 color = colors.onSurfaceVariant,
+                 textAlign = TextAlign.Center,
+             )
+-            Spacer(modifier = Modifier.height(32.dp))
++            if(programTime.isNotBlank()) Text(programTime,color=colors.onSurfaceVariant)
++            Spacer(modifier = Modifier.height(20.dp))
+ 
+             Row(
+                 modifier = Modifier.fillMaxWidth(),
