@@ -40,6 +40,9 @@ def player(s):
     s=between(s,'            // Sleep timer, lyrics and the menu','            // Glass for the connected buttons')
     s=between(s,'            val timerCircle:', '            val likeCircle:')
     s=sub(s,r'PlayerPin.TIMER -> timerCircle\(\)', 'PlayerPin.TIMER -> Unit')
+    # Compact landscape controls had a separate unconditional timer button.
+    s=sub(s,r'^ +timerCircle\(\)\n')
+    assert 'timerCircle' not in s
     # Both retired branches remain exhaustive Kotlin cases, returning no UI.
     s=sub(s,r'^(\s*)PlayerPin.TIMER -> PlayerActionSegment\(\n[\s\S]*?^\1\)\n',r'\1PlayerPin.TIMER -> Unit\n',count=2)
     return s
