@@ -55,10 +55,12 @@ begin
     for I := 0 to Processes.Count - 1 do
     begin
       Proc := Processes.ItemIndex(I);
-      ExeName := Lowercase(Proc.Name);
+      ExeName := Proc.Name;
+      ExeName := Lowercase(ExeName);
       if ExeName <> 'rclone.exe' then Exit;
       try
-        ExePath := Lowercase(Proc.ExecutablePath);
+        ExePath := Proc.ExecutablePath;
+        ExePath := Lowercase(ExePath);
       except
         Exit;
       end;
