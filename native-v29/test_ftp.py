@@ -11,10 +11,16 @@ with tempfile.TemporaryDirectory() as root:
     FTPHandler.authorizer = auth
     server = FTPServer(("127.0.0.1", 0), FTPHandler)
     port = server.socket.getsockname()[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    stop = threading.Event()
+    def serve():
+        while not stop.is_set():
+            server.serve_forever(timeout=0.05, blocking=False)
+    thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     try:
         subprocess.run([str(Path(sys.argv[1]).resolve()), "--self-test", f"127.0.0.1:{port}", "/video.bin"], check=True, timeout=120)
         print("PASS: 40 alternating forward/backward FTP reads, byte verification, synthetic resume, EOF")
     finally:
+        stop.set()
+        thread.join(timeout=5)
         server.close_all()
