@@ -1,13 +1,13 @@
-[Setup]
+﻿[Setup]
 AppId=TinyFtpDrive.0.1
 AppName=yongbongE
-AppVersion=0.29.0
+AppVersion=0.29.1
 AppPublisher=yongbongE
 DefaultDirName={autopf}\yongbongE
 DefaultGroupName=yongbongE
 DisableProgramGroupPage=yes
 OutputDir=dist
-OutputBaseFilename=yongbongE-Setup-v0.29
+OutputBaseFilename=yongbongE-Setup-v0.29.1
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -18,6 +18,7 @@ UninstallDisplayName=yongbongE
 CloseApplications=no
 AppMutex=Local\yongbongE.SingleInstance
 RestartApplications=no
+SetupLogging=yes
 
 [Files]
 Source: "src\TinyFtpDrive\bin\Release\net48\yongbongE.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -41,35 +42,56 @@ begin
   Result := FileExists(ExpandConstant('{sys}\drivers\winfsp-x64.sys'));
 end;
 
-function RunningYongbong(): Boolean;
+function OpenExistingFile(const Path: String; Access, Share: LongWord;
+  Security: Integer; Creation, Flags: LongWord; Template: Integer): Integer;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseFileHandle(Handle: Integer): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function FileUpgradeError(const Path: String): String;
 var
-  Locator, Service, Processes, Proc: Variant;
-  I: Integer;
-  ExeName, ExePath: String;
+  H, Code: Integer;
 begin
-  Result := True;
-  try
-    Locator := CreateOleObject('WbemScripting.SWbemLocator');
-    Service := Locator.ConnectServer('.', 'root\CIMV2');
-    Processes := Service.ExecQuery('SELECT Name, ExecutablePath FROM Win32_Process WHERE Name = "yongbongE.exe" OR Name = "TinyFtpDrive.exe" OR Name = "rclone.exe"');
-    for I := 0 to Processes.Count - 1 do
-    begin
-      Proc := Processes.ItemIndex(I);
-      ExeName := Proc.Name;
-      ExeName := Lowercase(ExeName);
-      if ExeName <> 'rclone.exe' then Exit;
-      try
-        ExePath := Proc.ExecutablePath;
-        ExePath := Lowercase(ExePath);
-      except
-        Exit;
-      end;
-      if (ExePath = '') or (Pos('\yongbonge-hybrid\', ExePath) > 0) then Exit;
-    end;
-    Result := False;
-  except
-    Log('Unable to verify whether old mount processes are stopped.');
+  Result := '';
+  if not FileExists(Path) then Exit;
+  { OPEN_EXISTING, GENERIC_WRITE, share read/write/delete. No file modifications. }
+  H := OpenExistingFile(Path, $40000000, 7, 0, 3, $80, 0);
+  if H <> -1 then
+  begin
+    CloseFileHandle(H);
+    Exit;
   end;
+  Code := DLLGetLastError;
+  Log('Cannot open target for upgrade: ' + Path + '; Win32=' + IntToStr(Code));
+  Result := '다음 파일을 교체할 수 없습니다: ' + Path + #13#10 +
+    'Windows 오류: ' + IntToStr(Code) + ' (' + SysErrorMessage(Code) + ')' + #13#10 +
+    '전송 완료 후 해당 프로그램을 정상 종료하고 다시 시도하세요.';
+end;
+
+function WaitForFile(const Path: String): String;
+begin
+  repeat
+    Result := FileUpgradeError(Path);
+    if (Result = '') or WizardSilent then Exit;
+    if MsgBox(Result, mbError, MB_RETRYCANCEL) <> IDRETRY then Exit;
+  until False;
+end;
+
+function MigrationConsent(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if WizardSilent then
+  begin
+    { Explicit administrator opt-in for unattended upgrades only. }
+    for I := 1 to ParamCount do
+      if CompareText(ParamStr(I), '/MIGRATEHYBRID') = 0 then Result := True;
+    Exit;
+  end;
+  Result := MsgBox('기존 Hybrid를 자체 제거 프로그램으로 정리합니다.' + #13#10 +
+    'NAS 전송이 모두 완료되었는지 확인하세요. 캐시 파일은 삭제하지 않습니다.',
+    mbConfirmation, MB_YESNO) = IDYES;
 end;
 
 function DirtyMeta(const Dir: String): Boolean;
@@ -115,35 +137,45 @@ var
   RootKey: Integer;
 begin
   Result := '';
-  if RunningYongbong() then
+  if CheckForMutexes('Local\yongbongE.SingleInstance') then
   begin
-    Result := 'Close yongbongE and its FTP session normally after all NAS transfers finish. Then retry. No process will be forcibly terminated.';
+    Result := '용봉E가 실행 중입니다. NAS 전송 완료 후 트레이에서 종료하세요.';
     Exit;
   end;
+  Result := WaitForFile(ExpandConstant('{app}\yongbongE.exe'));
+  if Result <> '' then Exit;
+  Result := WaitForFile(ExpandConstant('{app}\winfsp-msil.dll'));
+  if Result <> '' then Exit;
   RootKey := HKLM64;
   if not RegKeyExists(RootKey, HybridKey) then RootKey := HKLM32;
   if not RegKeyExists(RootKey, HybridKey) then Exit;
   if DirtyMeta(ExpandConstant('{localappdata}\yongbongE\HybridCache')) then
   begin
-    Result := 'Hybrid has pending or unreadable cache metadata. Complete NAS transfers before migration. The cache has not been deleted.';
+    Result := 'Hybrid에 미전송 또는 확인 불가 캐시가 있습니다. NAS 전송을 완료하세요. 캐시는 삭제하지 않았습니다.';
     Exit;
   end;
   if (not RegQueryStringValue(RootKey, HybridKey, 'UninstallString', Uninst)) or
      (not RegQueryStringValue(RootKey, HybridKey, 'InstallLocation', Dir)) then
-  begin Result := 'Cannot verify the old Hybrid registration. No files were removed.'; Exit; end;
+  begin Result := '기존 Hybrid 설치 등록 정보를 확인할 수 없습니다. 파일은 제거하지 않았습니다.'; Exit; end;
   Uninst := RemoveQuotes(Uninst);
   Expected := RemoveBackslashUnlessRoot(Dir);
   if (CompareText(ExtractFileDir(Uninst), Expected) <> 0) or
      (CompareText(ExtractFileName(Uninst), 'unins000.exe') <> 0) or
      (CompareText(ExtractFileName(Expected), 'yongbongE-Hybrid') <> 0) or
      (not FileExists(Uninst)) then
-  begin Result := 'Cannot verify the old Hybrid uninstaller. No files were removed.'; Exit; end;
-  if WizardSilent then begin Result := 'Interactive Hybrid migration is required.'; Exit; end;
-  if MsgBox('Remove the old Hybrid application using its own uninstaller? Confirm ALL NAS transfers have completed. Local cache files are not removed by this installer.', mbConfirmation, MB_YESNO) <> IDYES then
-  begin Result := 'Migration cancelled. Existing data was not deleted.'; Exit; end;
-  if RunningYongbong() then begin Result := 'Close the old application before migration.'; Exit; end;
+  begin Result := '기존 Hybrid 제거 프로그램의 경로를 확인할 수 없습니다. 파일은 제거하지 않았습니다.'; Exit; end;
+  Result := WaitForFile(Expected + '\yongbongE.exe');
+  if Result <> '' then Exit;
+  Result := WaitForFile(Expected + '\rclone.exe');
+  if Result <> '' then Exit;
+  if not MigrationConsent() then
+  begin Result := 'Hybrid 제거 동의가 없어 설치를 취소했습니다. 데이터는 보존했습니다.'; Exit; end;
+  if CheckForMutexes('Local\yongbongE.SingleInstance') then
+  begin Result := '용봉E가 다시 실행되었습니다. 종료 후 다시 시도하세요.'; Exit; end;
+  Result := WaitForFile(Expected + '\rclone.exe');
+  if Result <> '' then Exit;
   if not Exec(Uninst, '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES', Expected, SW_HIDE, ewWaitUntilTerminated, Code) then
-  begin Result := 'Failed to start the old Hybrid uninstaller.'; Exit; end;
+  begin Result := '기존 Hybrid 제거 프로그램을 실행하지 못했습니다.'; Exit; end;
   if (Code <> 0) or RegKeyExists(RootKey, HybridKey) then
-  begin Result := 'Old Hybrid could not be removed. Resolve this before installing the native upgrade.'; Exit; end;
+  begin Result := '기존 Hybrid 제거가 완료되지 않았습니다. 기존 설치와 캐시를 확인하세요.'; Exit; end;
 end;
