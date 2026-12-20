@@ -1,13 +1,13 @@
 [Setup]
 AppId=yongbongE.Hybrid.027
 AppName=yongbongE Hybrid
-AppVersion=0.27.0
+AppVersion=0.28.0
 AppPublisher=yongbongE
 DefaultDirName={autopf}\yongbongE-Hybrid
 DefaultGroupName=yongbongE Hybrid
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=yongbongE-Setup-v0.27-HYBRID
+OutputBaseFilename=yongbongE-Setup-v0.28-HYBRID
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
