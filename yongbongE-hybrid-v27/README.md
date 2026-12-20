@@ -1,0 +1,10 @@
+# yongbongE v0.27 Hybrid (experimental)
+Separate test branch based on v0.26. Uses original AppConfig and SettingsForm with official Rclone v1.76.1 and installed WinFsp. One mount engine only. No new Windows service.
+- Tray startup is immediate; mount starts after a 5-second delay, off the UI thread.
+- Rclone receives FTP credentials through its child environment; its obscured password is produced over stdin. Control endpoint is loopback-only, randomly selected port, random per-process password. No remote control exposure.
+- Persistent per-account local cache, full sparse VFS mode. No cache cleanup on shutdown/uninstall by launcher. A clean logout is attempted only when open handles/queue/error counters are clear (not atomic; close applications first). Failure does not force-kill the engine.
+- Resume requests a cache refresh; if the child has exited it starts again; if the child is hung the application warns instead of force-killing it. This does not yet prove NAS connectivity or guarantee resume recovery.
+- Transfer-success log opens a small non-activating receipt for 1.8 seconds. It indicates Rclone's successful upload, not hash verification or Windows Explorer move safety. Do not use cross-volume move for irreplaceable originals until transfer-failure testing passes. Keep originals.
+- Short directory TTL, small RAM buffer, disk read-ahead; 4 GB cache target is not a hard cap for open/dirty files.
+- Installer is separate and does not force-stop or overwrite the previous version. Exit previous yongbongE before installing/testing. The original settings code may share settings with the previous version; review startup settings before changing them. Only one version may run at once.
+- Windows build and hardware/NAS test are separate. Acceptance: compare boot/idle memory with v0.26, 20 hibernate cycles, 30 repeated video seeks, small files/large files, disconnect mid-upload, folder create/rename/delete and externally created folder refresh. No performance or reliability result claimed until these pass.
