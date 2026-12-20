@@ -46,6 +46,9 @@ namespace TinyFtpDrive
         private readonly NotifyIcon tray;
         private readonly Control ui;
         private readonly System.Windows.Forms.Timer delayed;
+        private const string PreferenceKey = @"Software\yongbongE\Hybrid";
+        private int startupDelaySeconds;
+        private int readAheadMiB;
         private readonly string exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "rclone.exe");
         private Process engine;
         private string endpoint, token;
@@ -56,19 +59,77 @@ namespace TinyFtpDrive
         internal HybridContext(AppConfig cfg)
         {
             config = cfg;
+            startupDelaySeconds = ReadPreference("StartupDelaySeconds", 0, 0, 60);
+            readAheadMiB = ReadPreference("ReadAheadMiB", 16, 16, 128);
             ui = new Control();
             var handle = ui.Handle;
             var menu = new ContextMenuStrip();
             menu.Items.Add("설정", null, async (s,e) => await Settings());
+            menu.Items.Add("시작 지연 / 영상 캐시 설정", null, (s,e) => ShowPerformanceSettings());
             menu.Items.Add("연결 확인 / 새로고침", null, async (s,e) => await Recover());
             menu.Items.Add("종료", null, async (s,e) => await Quit());
             tray = new NotifyIcon { Icon = SystemIcons.Application, ContextMenuStrip = menu,
-                Text = "yongbongE Hybrid 0.27", Visible = true };
+                Text = "yongbongE Hybrid 0.28", Visible = true };
             tray.DoubleClick += async (s,e) => await Settings();
-            delayed = new System.Windows.Forms.Timer { Interval = 5000 };
+            delayed = new System.Windows.Forms.Timer { Interval = 1000 };
             delayed.Tick += async (s,e) => { delayed.Stop(); await Start(); };
             SystemEvents.PowerModeChanged += PowerChanged;
-            delayed.Start();
+            if (startupDelaySeconds == 0) Post(async () => await Start());
+            else
+            {
+                delayed.Interval = startupDelaySeconds * 1000;
+                delayed.Start();
+            }
+        }
+
+        private static int ReadPreference(string name, int fallback, int min, int max)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(PreferenceKey))
+                {
+                    if (key == null) return fallback;
+                    object raw = key.GetValue(name);
+                    if (!(raw is int)) return fallback;
+                    int n = (int)raw;
+                    return n >= min && n <= max ? n : fallback;
+                }
+            }
+            catch { return fallback; }
+        }
+
+        private void ShowPerformanceSettings()
+        {
+            if (closing) return;
+            using (var form = new Form { Text = "용봉E 성능 설정", Width = 445, Height = 260,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false })
+            {
+                var delayLabel = new Label { Text = "프로그램 시작 후 마운트 지연 (초)", Left = 16, Top = 20, Width = 260 };
+                var delay = new NumericUpDown { Left = 295, Top = 17, Width = 108, Minimum = 0, Maximum = 60, Value = startupDelaySeconds };
+                var delayHelp = new Label { Text = "0초 = 즉시 비동기 마운트, 5초 등 직접 설정 가능", Left = 16, Top = 48, Width = 395 };
+                var cacheLabel = new Label { Text = "영상 SSD 미리 읽기 (MiB)", Left = 16, Top = 84, Width = 260 };
+                var cache = new NumericUpDown { Left = 295, Top = 81, Width = 108, Minimum = 16, Maximum = 128, Increment = 16, Value = readAheadMiB };
+                var cacheHelp = new Label { Text = "메모리 버퍼는 2 MiB로 고정됩니다.\r\n16 = 기존 설정, 64부터 비교 시험 권장.\r\n저장값은 다음 프로그램 실행 또는 마운트부터 적용됩니다.", Left = 16, Top = 111, Width = 395, Height = 58 };
+                var ok = new Button { Text = "저장", Left = 232, Top = 176, Width = 82, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "취소", Left = 320, Top = 176, Width = 82, DialogResult = DialogResult.Cancel };
+                form.Controls.AddRange(new Control[] { delayLabel, delay, delayHelp, cacheLabel, cache, cacheHelp, ok, cancel });
+                form.AcceptButton = ok;
+                form.CancelButton = cancel;
+                if (form.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    using (var key = Registry.CurrentUser.CreateSubKey(PreferenceKey))
+                    {
+                        key.SetValue("StartupDelaySeconds", (int)delay.Value, RegistryValueKind.DWord);
+                        key.SetValue("ReadAheadMiB", (int)cache.Value, RegistryValueKind.DWord);
+                    }
+                    startupDelaySeconds = (int)delay.Value;
+                    readAheadMiB = (int)cache.Value;
+                    Notify("설정 저장 완료. 마운트를 강제로 중단하지 않습니다. 다음 실행 시 적용됩니다.");
+                }
+                catch (Exception ex) { Notify("성능 설정 저장 실패: " + ex.Message, ToolTipIcon.Error); }
+            }
         }
 
         private void Post(Action a)
@@ -129,7 +190,7 @@ namespace TinyFtpDrive
             finally { listener.Stop(); }
         }
 
-        private Process Launch(AppConfig cfg, string address, string secret)
+        private Process Launch(AppConfig cfg, string address, string secret, int selectedReadAheadMiB)
         {
             if (!File.Exists(exe)) throw new FileNotFoundException("공식 Rclone 실행 파일이 없습니다.", exe);
             string raw = cfg.Server.Trim();
@@ -148,7 +209,7 @@ namespace TinyFtpDrive
             string args = "mount " + remote + ": " + drive +
                 " --network-mode --volname yongbongE --config NUL --vfs-cache-mode full" +
                 " --cache-dir " + Quote(cache) +
-                " --buffer-size 2M --vfs-read-ahead 16M --vfs-read-chunk-size 4M --vfs-read-chunk-size-limit 32M" +
+                " --buffer-size 2M --vfs-read-ahead " + selectedReadAheadMiB + "M --vfs-read-chunk-size 4M --vfs-read-chunk-size-limit 32M" +
                 " --dir-cache-time 5s --poll-interval 0 --vfs-write-back 0s" +
                 " --vfs-cache-max-size 4G --vfs-cache-min-free-space 1G --vfs-cache-max-age 1h" +
                 " --contimeout 5s --timeout 15s --low-level-retries 2 --transfers 2" +
@@ -185,7 +246,8 @@ namespace TinyFtpDrive
                 endpoint = LocalEndpoint(); token = RandomToken();
                 string address = endpoint, secret = token;
                 AppConfig cfg = config;
-                engine = await Task.Run(() => Launch(cfg, address, secret));
+                int selectedReadAheadMiB = readAheadMiB;
+                engine = await Task.Run(() => Launch(cfg, address, secret, selectedReadAheadMiB));
                 tray.Text = "yongbongE Hybrid " + config.DriveLetter;
                 // RC startup may precede real mounting. Never announce completion here.
                 await Task.Delay(2500);
