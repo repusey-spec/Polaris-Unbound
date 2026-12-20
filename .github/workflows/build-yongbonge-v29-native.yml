@@ -1,0 +1,53 @@
+name: Build yongbongE v0.29 NATIVE
+on:
+  push:
+    branches: [yongbonge-v29-native-video]
+    paths:
+      - '.github/workflows/build-yongbonge-v29-native.yml'
+      - 'native-v29/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruct verified native base
+        shell: pwsh
+        run: ./yongbongE-build/build-v11.ps1
+      - name: Apply v0.29
+        shell: pwsh
+        run: |
+          Copy-Item "native-v29/*.cs" "src/TinyFtpDrive/" -Force
+          Copy-Item "yongbongE-expanded-v20-trace-nodisk/TraceLog.cs" "src/TinyFtpDrive/TraceLog.cs" -Force
+          $proj = "src/TinyFtpDrive/TinyFtpDrive.csproj"
+          $p = [IO.File]::ReadAllText($proj).Replace("<Version>0.11.0</Version>", "<Version>0.29.0</Version>")
+          [IO.File]::WriteAllText($proj, $p)
+          [IO.File]::WriteAllText("src/TinyFtpDrive/VERSION.txt", "0.29.0")
+          dotnet build $proj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw "native build failed" }
+      - name: Real loopback FTP seek regression
+        shell: pwsh
+        run: |
+          python -m pip install pyftpdlib==2.0.1
+          if ($LASTEXITCODE -ne 0) { throw "test dependency failed" }
+          python native-v29/test_ftp.py src/TinyFtpDrive/bin/Release/net48/yongbongE.exe
+          if ($LASTEXITCODE -ne 0) { throw "FTP seek regression failed" }
+      - name: Compile native installer
+        shell: pwsh
+        run: |
+          Copy-Item native-v29/installer.iss yongbongE-v29.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" yongbongE-v29.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          $exe = "dist/yongbongE-Setup-v0.29.exe"
+          $item = Get-Item $exe
+          $item | Format-List Name,Length
+          if ($item.Length -gt 15MB) { throw "native installer exceeded 15 MiB" }
+          Get-FileHash $exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yongbongE-v0.29-native
+          path: dist/yongbongE-Setup-v0.29.exe
+          if-no-files-found: error
+          retention-days: 30
