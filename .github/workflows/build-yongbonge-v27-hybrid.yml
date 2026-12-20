@@ -1,7 +1,7 @@
-name: Build yongbongE v0.27 Hybrid
+name: Build yongbongE v0.28 Hybrid
 on:
   push:
-    branches: [yongbonge-v27-hybrid]
+    branches: [yongbonge-v28-hybrid]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,9 +18,9 @@ jobs:
         run: |
           Copy-Item yongbongE-hybrid-v27/Program.cs src/TinyFtpDrive/Program.cs -Force
           $proj = 'src/TinyFtpDrive/TinyFtpDrive.csproj'
-          $p = [IO.File]::ReadAllText($proj).Replace('<Version>0.11.0</Version>', '<Version>0.27.0</Version>')
+          $p = [IO.File]::ReadAllText($proj).Replace('<Version>0.11.0</Version>', '<Version>0.28.0</Version>')
           [IO.File]::WriteAllText($proj, $p)
-          [IO.File]::WriteAllText('src/TinyFtpDrive/VERSION.txt', '0.27.0-HYBRID')
+          [IO.File]::WriteAllText('src/TinyFtpDrive/VERSION.txt', '0.28.0-HYBRID')
           dotnet build $proj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { throw 'Hybrid compilation failed' }
       - name: Fetch and check pinned Rclone distribution
@@ -48,10 +48,10 @@ jobs:
         run: |
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' 'yongbongE-hybrid-v27\hybrid.iss'
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-          Get-FileHash 'dist/yongbongE-Setup-v0.27-HYBRID.exe' -Algorithm SHA256
+          Get-FileHash 'dist/yongbongE-Setup-v0.28-HYBRID.exe' -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
-          name: yongbongE-v0.27-HYBRID
-          path: dist/yongbongE-Setup-v0.27-HYBRID.exe
+          name: yongbongE-v0.28-HYBRID
+          path: dist/yongbongE-Setup-v0.28-HYBRID.exe
           if-no-files-found: error
           retention-days: 30
