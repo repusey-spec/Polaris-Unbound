@@ -1,0 +1,104 @@
+--- a/app/src/main/java/com/dd3boh/outertune/App.kt
++++ b/app/src/main/java/com/dd3boh/outertune/App.kt
+@@ -120,11 +120,6 @@
+         android.util.Log.w("PolarisVpnRoute", "Windscribe connection event: " + fragmentType)
+         return false
+     }
+-    override fun attachBaseContext(base: android.content.Context) {
+-        val config = android.content.res.Configuration(base.resources.configuration)
+-        config.setLocale(java.util.Locale.KOREAN)
+-        super.attachBaseContext(base.createConfigurationContext(config))
+-    }
+     private val TAG = App::class.simpleName.toString()
+ 
+     @OptIn(DelicateCoroutinesApi::class)
+@@ -182,7 +177,10 @@
+             gl = dataStore[ContentCountryKey]?.takeIf { it != SYSTEM_DEFAULT }
+                 ?: locale.country.takeIf { it in CountryCodeToName }
+                 ?: "US",
+-            hl = "ko",
++            hl = dataStore[ContentLanguageKey]?.takeIf { it != SYSTEM_DEFAULT }
++                ?: locale.language.takeIf { it in LanguageCodeToName }
++                ?: languageTag.takeIf { it in LanguageCodeToName }
++                ?: "en"
+         )
+ 
+ 
+--- a/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
++++ b/app/src/main/java/com/dd3boh/outertune/MainActivity.kt
+@@ -465,11 +465,6 @@
+ 
+ @AndroidEntryPoint
+ class MainActivity : ComponentActivity() {
+-    override fun attachBaseContext(newBase: android.content.Context) {
+-        val config = android.content.res.Configuration(newBase.resources.configuration)
+-        config.setLocale(java.util.Locale.KOREAN)
+-        super.attachBaseContext(newBase.createConfigurationContext(config))
+-    }
+     val MAIN_TAG = "MainOtActivity"
+ 
+     @Inject
+--- a/app/src/main/java/app/polaris/dualaccount/MainActivity.kt
++++ b/app/src/main/java/app/polaris/dualaccount/MainActivity.kt
+@@ -85,7 +85,7 @@
+             try{
+                 supervisorScope {
+                     accounts.map{(s,a)->async(Dispatchers.IO){
+-                        val log:(String)->Unit={LoginDiagnostics.add(ctx,s,"query 8.03 "+it)}
++                        val log:(String)->Unit={LoginDiagnostics.add(ctx,s,"query 8.04 "+it)}
+                         val outcome=stage("계정",log){Library(a,log).use{lib->
+                             val name=lib.validate()
+                             LibraryResult(name,stage("플레이리스트",log){lib.playlists()},stage("좋아요",log){lib.songs("LM")},stage("추천",log){lib.picks()})
+@@ -146,7 +146,7 @@
+         }
+         PreferenceEntry(title={Text(if(dual)"두 계정 동시 조회" else "계정 조회")},isEnabled=!busy,onClick={refresh()})
+         PreferenceEntry(title={Text("로그인·조회 진단 복사")},onClick={
+-            val report=slots.joinToString("\n\n"){AccountOptions802.name(ctx,it)+"\n"+LoginDiagnostics.read(ctx,it)}+"\n\nplayback 8.03\n"+bridge.diagnostics()
++            val report=slots.joinToString("\n\n"){AccountOptions802.name(ctx,it)+"\n"+LoginDiagnostics.read(ctx,it)}+"\n\nplayback 8.04\n"+bridge.diagnostics()
+             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Polaris",report))
+             Toast.makeText(ctx,"진단 복사 완료",Toast.LENGTH_SHORT).show()
+         })
+--- a/app/src/main/java/app/polaris/dualaccount/LoginActivity.kt
++++ b/app/src/main/java/app/polaris/dualaccount/LoginActivity.kt
+@@ -199,7 +199,7 @@
+                 }
+             }
+         }
+-        record("open 8.03 mode="+(if(channelMode)"channel" else "login")+" WebView "+(WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"))
++        record("open 8.04 mode="+(if(channelMode)"channel" else "login")+" WebView "+(WebView.getCurrentWebViewPackage()?.versionName ?: "unknown"))
+         if(state!=null&&web.restoreState(state)!=null){
+             record("restored browser history")
+         }else if(channelMode){
+@@ -260,6 +260,8 @@
+                 var stage = "account API"
+                 try {
+                     val account=withContext(Dispatchers.IO){
++                        val locale804=java.util.Locale.getDefault()
++                        record("account locale gl="+locale804.country.ifBlank{"empty"}+" hl="+locale804.toLanguageTag())
+                         val client=PolarisDualLibrary(cookie,visitor,id)
+                         try{
+                             val info=withTimeout(20000){client.accountInfo().getOrThrow()}
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -52,11 +52,11 @@
+     defaultConfig {
+         ndk { abiFilters.clear(); abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a")) }
+         applicationId = "app.polaris.music"
+-        resourceConfigurations += listOf("ko")
++        resourceConfigurations += listOf("en", "ko")
+         minSdk = 24
+         targetSdk = 36
+-        versionCode = 100803
+-        versionName = "8.03"
++        versionCode = 100804
++        versionName = "8.04"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+         // Obfuscated, not encrypted, and the difference matters. Anything the app can read, so
+--- a/app/src/main/res/values/app_name.xml
++++ b/app/src/main/res/values/app_name.xml
+@@ -1 +1 @@
+-<resources><string name="app_name">Polaris 8.03</string></resources>
+\ No newline at end of file
++<resources><string name="app_name">Polaris 8.04</string></resources>
+\ No newline at end of file
