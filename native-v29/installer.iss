@@ -1,13 +1,13 @@
 ﻿[Setup]
 AppId=TinyFtpDrive.0.1
 AppName=yongbongE
-AppVersion=0.29.1
+AppVersion=0.29.2
 AppPublisher=yongbongE
 DefaultDirName={autopf}\yongbongE
 DefaultGroupName=yongbongE
 DisableProgramGroupPage=yes
 OutputDir=dist
-OutputBaseFilename=yongbongE-Setup-v0.29.1
+OutputBaseFilename=yongbongE-Setup-v0.29.2
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
