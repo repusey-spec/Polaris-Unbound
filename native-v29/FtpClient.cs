@@ -27,6 +27,12 @@ namespace TinyFtpDrive
         public FtpException(int code, string message) : base(message) { Code = code; }
     }
 
+    // Distinguish a transient power-generation change from a closed file handle.
+    internal sealed class ReadGenerationChangedException : IOException
+    {
+        internal ReadGenerationChangedException() : base("FTP read generation changed.") { }
+    }
+
     internal sealed class LightweightFtpClient : IDisposable
     {
         private sealed class FtpResponse
@@ -100,7 +106,7 @@ namespace TinyFtpDrive
             {
                 if (_disposed) throw new ObjectDisposedException(nameof(ReadSession));
                 if (_cancelled || _generation != Volatile.Read(ref PowerGeneration))
-                    throw new IOException("Video session invalidated.");
+                    throw new ReadGenerationChangedException();
                 if (count <= 0) return new byte[0];
 
                 byte[] buffer = new byte[count];
@@ -128,7 +134,7 @@ namespace TinyFtpDrive
                 }
 
                 if (_cancelled || _generation != Volatile.Read(ref PowerGeneration))
-                    throw new IOException("Video session invalidated.");
+                    throw new ReadGenerationChangedException();
                 if (total == buffer.Length) return buffer;
                 byte[] trimmed = new byte[total];
                 if (total > 0) System.Buffer.BlockCopy(buffer, 0, trimmed, 0, total);
@@ -398,6 +404,47 @@ namespace TinyFtpDrive
             get { return DateTime.UtcNow.Ticks < Interlocked.Read(ref WakeDeadlineUtcTicks); }
         }
 
+        // Read-only retries also cover requests that precede the Resume notification.
+        // The budget limits scheduling of further attempts, not the duration of an
+        // already-running synchronous FTP socket operation.
+        private const int ReadRetryBudgetMs = 8000;
+        private static readonly int[] ReadRetryDelaysMs = { 250, 750, 1500, 2500 };
+
+        internal static bool IsRetryableReadFailure(Exception ex)
+        {
+            var ftp = ex as FtpException;
+            if (ftp != null) return ftp.Code == 421 || ftp.Code == 425 || ftp.Code == 426;
+            if (ex is ReadGenerationChangedException || ex is SocketException ||
+                ex is TimeoutException || ex is EndOfStreamException) return true;
+            return ex is IOException && ex.InnerException != null &&
+                IsRetryableReadFailure(ex.InnerException);
+        }
+
+        private static bool WaitForReadRetry(Stopwatch clock, int failedAttempt)
+        {
+            if (failedAttempt >= ReadRetryDelaysMs.Length) return false;
+            int delay = ReadRetryDelaysMs[failedAttempt];
+            if (clock.ElapsedMilliseconds + delay >= ReadRetryBudgetMs) return false;
+            Thread.Sleep(delay);
+            return clock.ElapsedMilliseconds < ReadRetryBudgetMs;
+        }
+
+        internal static T RetryTransientRead<T>(Func<T> read)
+        {
+            Stopwatch clock = null;
+            for (int attempt = 0; ; attempt++)
+            {
+                try { return read(); }
+                catch (Exception ex) when (IsRetryableReadFailure(ex))
+                {
+                    if (clock == null) clock = Stopwatch.StartNew();
+                    if (!WaitForReadRetry(clock, attempt)) throw;
+                    TraceLog.Write("WAKE", "READ_RETRY attempt=" + (attempt + 2) +
+                        " cause=" + ex.GetType().Name);
+                }
+            }
+        }
+
         private static int NextTraceSessionId;
         private readonly int _traceId;
 
@@ -592,7 +639,8 @@ namespace TinyFtpDrive
         private T WithOperationWorker<T>(Func<LightweightFtpClient, T> operation, bool retryTransport, bool wakeMetadata = false)
         {
             Exception first = null;
-            int attempts = retryTransport ? (wakeMetadata && InWakeWindow ? 5 : 2) : 1;
+            int attempts = retryTransport ? (wakeMetadata ? 5 : 2) : 1;
+            Stopwatch readRetryClock = null;
             for (int attempt = 0; attempt < attempts; attempt++)
             {
                 LightweightFtpClient worker = BorrowOperationWorker();
@@ -601,7 +649,7 @@ namespace TinyFtpDrive
                     T result;
                     lock (worker._sync)
                     {
-                        worker._wakeMetadataConnect = wakeMetadata && InWakeWindow;
+                        worker._wakeMetadataConnect = wakeMetadata && (InWakeWindow || readRetryClock != null);
                         try
                         {
                             worker.EnsureConnectedNoLock();
@@ -625,12 +673,18 @@ namespace TinyFtpDrive
                     ReturnOperationWorker(worker, true);
                     if (retryTransport && IsTransportFailure(ex))
                     {
-                        bool waking = wakeMetadata && InWakeWindow;
-                        if (waking) attempts = 5;
+                        if (wakeMetadata)
+                        {
+                            if (!IsRetryableReadFailure(ex)) throw;
+                            if (readRetryClock == null) readRetryClock = Stopwatch.StartNew();
+                            if (!WaitForReadRetry(readRetryClock, attempt)) throw;
+                            TraceLog.Write("WAKE", "METADATA_RETRY attempt=" + (attempt + 2) +
+                                " cause=" + ex.GetType().Name);
+                            continue;
+                        }
                         if (attempt + 1 < attempts)
                         {
                             if (first == null) first = ex;
-                            if (waking) Thread.Sleep(new[] { 250, 750, 1500, 2500 }[attempt]);
                             continue;
                         }
                     }
@@ -760,7 +814,7 @@ namespace TinyFtpDrive
                 result = WithOperationWorker(worker =>
                 {
                     return worker.TransferReadRangeReusableNoLock(remotePath, offset, maxLength);
-                }, false);
+                }, metadata, metadata);
             }
             finally { if (metadata) _metadataReadSlots.Release(); }
             TraceLog.Write("READRANGE", "END path=" + remotePath + " off=" + offset + " got=" + result.Length +
@@ -1344,7 +1398,7 @@ namespace TinyFtpDrive
                 bool eof = false;
                 using (NetworkStream ns = data.GetStream())
                 {
-                    ns.ReadTimeout = MetadataReadTimeoutMs;
+                    ns.ReadTimeout = _wakeMetadataConnect ? VideoIoTimeoutMs : MetadataReadTimeoutMs;
                     while (total < buffer.Length)
                     {
                         int n = ns.Read(buffer, total, buffer.Length - total);
