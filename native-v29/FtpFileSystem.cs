@@ -192,9 +192,15 @@ namespace TinyFtpDrive
 
         public override int ExceptionHandler(Exception ex)
         {
-            TraceLog.Write("EXCEPTION", ex.GetType().FullName + ": " + ex.Message);
-            WriteRuntimeError(ex);
+            int status = MapExceptionStatus(ex);
+            TraceLog.Write("EXCEPTION", "status=0x" + unchecked((uint)status).ToString("X8") +
+                " " + ex.GetType().FullName + ": " + ex.Message);
+            WriteRuntimeError(ex, status);
+            return status;
+        }
 
+        private static int MapExceptionStatus(Exception ex)
+        {
             var ftp = ex as FtpException;
             if (ftp != null)
             {
@@ -204,7 +210,7 @@ namespace TinyFtpDrive
                 return STATUS_UNEXPECTED_IO_ERROR;
             }
             if (ex is TimeoutException) return STATUS_IO_TIMEOUT;
-            if (ex is SocketException || ex is EndOfStreamException) return STATUS_NETWORK_UNREACHABLE;
+            if (ex is SocketException || ex is EndOfStreamException || ex is ReadGenerationChangedException) return STATUS_NETWORK_UNREACHABLE;
             if (ex is UnauthorizedAccessException) return STATUS_ACCESS_DENIED;
             if (ex is IOException) return STATUS_UNEXPECTED_IO_ERROR;
             return STATUS_UNEXPECTED_IO_ERROR;
@@ -212,7 +218,7 @@ namespace TinyFtpDrive
 
         private static readonly object RuntimeLogSync = new object();
 
-        private static void WriteRuntimeError(Exception ex)
+        private static void WriteRuntimeError(Exception ex, int status)
         {
             try
             {
@@ -221,7 +227,7 @@ namespace TinyFtpDrive
                     string path = Path.Combine(AppConfig.ConfigDirectory, "error.log");
                     if (File.Exists(path) && new System.IO.FileInfo(path).Length >= MaxRuntimeLogBytes)
                         File.Delete(path);
-                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + ex + Environment.NewLine);
+                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  NTSTATUS=0x" + unchecked((uint)status).ToString("X8") + "  " + ex + Environment.NewLine);
                 }
             }
             catch { }
@@ -656,7 +662,9 @@ namespace TinyFtpDrive
                 if (Offset > (ulong)long.MaxValue) return STATUS_INVALID_PARAMETER;
                 try
                 {
-                    int n = reader.Read(Buffer, (long)Offset, (int)Math.Min(Length, (uint)int.MaxValue));
+                    // Retry the exact same read only; never replay writes or manufacture bytes.
+                    int n = LightweightFtpClient.RetryTransientRead(() =>
+                        reader.Read(Buffer, (long)Offset, (int)Math.Min(Length, (uint)int.MaxValue)));
                     PBytesTransferred = (uint)n;
                     return STATUS_SUCCESS;
                 }
