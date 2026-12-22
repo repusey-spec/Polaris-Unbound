@@ -1,7 +1,7 @@
-name: Build yongbongE v0.29.1 INSTALL FIX
+name: Build yongbongE v0.29.2 RESUME GUARD
 on:
   push:
-    branches: [yongbonge-v29-installer-fix]
+    branches: [yongbonge-v29-2-resume-guard]
     paths:
       - '.github/workflows/build-yongbonge-v29-native.yml'
       - 'native-v29/**'
@@ -22,9 +22,9 @@ jobs:
           Copy-Item "native-v29/*.cs" "src/TinyFtpDrive/" -Force
           Copy-Item "yongbongE-expanded-v20-trace-nodisk/TraceLog.cs" "src/TinyFtpDrive/TraceLog.cs" -Force
           $proj = "src/TinyFtpDrive/TinyFtpDrive.csproj"
-          $p = [IO.File]::ReadAllText($proj).Replace("<Version>0.11.0</Version>", "<Version>0.29.1</Version>")
+          $p = [IO.File]::ReadAllText($proj).Replace("<Version>0.11.0</Version>", "<Version>0.29.2</Version>")
           [IO.File]::WriteAllText($proj, $p)
-          [IO.File]::WriteAllText("src/TinyFtpDrive/VERSION.txt", "0.29.1")
+          [IO.File]::WriteAllText("src/TinyFtpDrive/VERSION.txt", "0.29.2")
           dotnet build $proj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { throw "native build failed" }
       - name: Real loopback FTP seek regression
@@ -40,7 +40,7 @@ jobs:
           Copy-Item native-v29/installer.iss yongbongE-v29.iss
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" yongbongE-v29.iss
           if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
-          $exe = "dist/yongbongE-Setup-v0.29.1.exe"
+          $exe = "dist/yongbongE-Setup-v0.29.2.exe"
           $item = Get-Item $exe
           $item | Format-List Name,Length
           if ($item.Length -gt 15MB) { throw "native installer exceeded 15 MiB" }
@@ -50,7 +50,7 @@ jobs:
         run: ./native-v29/test_install.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: yongbongE-v0.29.1-native
-          path: dist/yongbongE-Setup-v0.29.1.exe
+          name: yongbongE-v0.29.2-native
+          path: dist/yongbongE-Setup-v0.29.2.exe
           if-no-files-found: error
           retention-days: 30
