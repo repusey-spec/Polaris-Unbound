@@ -87,7 +87,8 @@ namespace TinyFtpDrive
             }
             int copied = 0;
             while (copied < wanted) {
-                if (disposed || epoch != cache.Generation) throw new IOException("영상 읽기 연결이 변경되었습니다.");
+                if (disposed) throw new ObjectDisposedException(nameof(VideoReadEngine));
+                if (epoch != cache.Generation) throw new ReadGenerationChangedException();
                 long pos = offset + copied;
                 long start = pos / VideoBlockCache.BlockSize * VideoBlockCache.BlockSize;
                 byte[] block;
@@ -98,7 +99,8 @@ namespace TinyFtpDrive
                 Marshal.Copy(block, from, IntPtr.Add(destination, copied), take);
                 copied += take;
             }
-            if (disposed || epoch != cache.Generation) throw new IOException("영상 읽기 연결이 변경되었습니다.");
+            if (disposed) throw new ObjectDisposedException(nameof(VideoReadEngine));
+                if (epoch != cache.Generation) throw new ReadGenerationChangedException();
             QueuePrefetch(offset + copied, epoch);
             return copied;
         }
@@ -109,7 +111,8 @@ namespace TinyFtpDrive
             try {
                 byte[] block;
                 if (cache.TryGet(id, start, epoch, out block)) return block;
-                if (disposed || epoch != cache.Generation) throw new IOException("영상 연결 변경");
+                if (disposed) throw new ObjectDisposedException(nameof(VideoReadEngine));
+                if (epoch != cache.Generation) throw new ReadGenerationChangedException();
                 if (!cache.DemandSlots.Wait(3500)) throw new TimeoutException("영상 읽기 연결 대기 시간 초과");
                 try {
                     if (foreground == null || !foreground.IsUsable || foreground.Position != start || foregroundEpoch != epoch) {
@@ -120,7 +123,8 @@ namespace TinyFtpDrive
                     int len = (int)Math.Min((long)VideoBlockCache.BlockSize, size - start);
                     block = foreground.ReadUpTo(len);
                     if (block.Length != len) throw new EndOfStreamException("NAS 영상 읽기 길이 불일치");
-                    if (disposed || epoch != cache.Generation) throw new IOException("영상 연결 변경");
+                    if (disposed) throw new ObjectDisposedException(nameof(VideoReadEngine));
+                if (epoch != cache.Generation) throw new ReadGenerationChangedException();
                     cache.Put(id, start, epoch, block, false);
                     if (start + len >= size) CloseForeground();
                     return block;
