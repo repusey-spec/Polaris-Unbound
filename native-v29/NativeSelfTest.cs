@@ -4,6 +4,22 @@ using System.Runtime.InteropServices;
 namespace TinyFtpDrive {
     internal static class NativeSelfTest {
         internal static void Run(string host, string path) {
+            int attempts = 0;
+            int value = LightweightFtpClient.RetryTransientRead(() => {
+                if (++attempts == 1) throw new ReadGenerationChangedException();
+                return 42;
+            });
+            if (value != 42 || attempts != 2) throw new IOException("Resume retry regression");
+            attempts = 0;
+            try {
+                LightweightFtpClient.RetryTransientRead<int>(() => {
+                    attempts++;
+                    throw new FtpException(550, "Missing");
+                });
+                throw new IOException("Permanent FTP failure was swallowed");
+            } catch (FtpException ex) {
+                if (ex.Code != 550 || attempts != 1) throw;
+            }
             const int size = 24 * 1024 * 1024;
             const int count = 65536;
             var cache = new VideoBlockCache(16);
