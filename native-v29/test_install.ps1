@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$native = (Resolve-Path 'dist/yongbongE-Setup-v0.29.1.exe').Path
+$native = (Resolve-Path 'dist/yongbongE-Setup-v0.29.2.exe').Path
 $old = (Resolve-Path 'dist/yongbongE-Setup-v0.11.exe').Path
 $reg = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TinyFtpDrive.0.1_is1'
 $hybrid = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\yongbongE.Hybrid.027_is1'
@@ -14,7 +14,7 @@ function Run-Setup([string]$exe, [string]$name, [bool]$success, [string]$extra =
     Write-Host "PASS: $name ($($p.ExitCode))"
 }
 function Check-Native {
-    if ((Get-ItemProperty $reg).DisplayVersion -ne '0.29.1') { throw 'wrong installed version' }
+    if ((Get-ItemProperty $reg).DisplayVersion -ne '0.29.2') { throw 'wrong installed version' }
     $path = Join-Path (Get-ItemProperty $reg).InstallLocation 'yongbongE.exe'
     $built = 'src/TinyFtpDrive/bin/Release/net48/yongbongE.exe'
     if ((Get-FileHash $path).Hash -ne (Get-FileHash $built).Hash) { throw 'installed executable mismatch' }
